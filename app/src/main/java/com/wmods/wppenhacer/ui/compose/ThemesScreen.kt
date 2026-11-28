@@ -825,7 +825,7 @@ private fun SkeuoUiOptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Uni
                     } else {
                         prefs.skeuoWallpaperEnabled.value && prefs.skeuoWallpaperId.value == wpId
                     }
-                    val bmp = androidx.compose.runtime.remember(wpId) {
+                    val bmp = remember(wpId) {
                         if (wpId == "none") null else runCatching {
                             ctx.assets.open("skeuoui_wallpapers/$wpId.jpg").use { android.graphics.BitmapFactory.decodeStream(it) }
                         }.getOrNull()
@@ -836,7 +836,7 @@ private fun SkeuoUiOptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Uni
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .androidx.compose.foundation.clickable {
+                            .clickable {
                                 if (wpId == "none") {
                                     prefs.skeuoWallpaperEnabled.value = false
                                     prefs.skeuoWallpaperId.value = "none"
@@ -847,10 +847,10 @@ private fun SkeuoUiOptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Uni
                             }
                     ) {
                         if (bmp != null) {
-                            androidx.compose.foundation.Image(
-                                bitmap = androidx.compose.ui.graphics.asImageBitmap(bmp),
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
                                 contentDescription = wpId,
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
@@ -871,7 +871,7 @@ private fun SkeuoUiOptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Uni
                     Text(stringResource(R.string.skeuoui_wallpaper_dim), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     Text("${prefs.skeuoWallpaperDim.value}%", style = MaterialTheme.typography.labelSmall, color = cs.primary)
                 }
-                androidx.compose.material3.Slider(
+                Slider(
                     value = prefs.skeuoWallpaperDim.value.toFloat(),
                     onValueChange = { prefs.skeuoWallpaperDim.value = it.toInt() },
                     valueRange = 8f..75f,
@@ -888,7 +888,7 @@ private fun SkeuoUiOptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Uni
                         border = BorderStroke(1.dp, if (sel) cs.primary else cs.outlineVariant),
                         modifier = Modifier
                             .weight(1f)
-                            .androidx.compose.foundation.clickable { prefs.skeuoDockMaterial.value = id }
+                            .clickable { prefs.skeuoDockMaterial.value = id }
                     ) {
                         Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                             Text(stringResource(lbl), style = MaterialTheme.typography.labelMedium, color = if (sel) cs.onPrimaryContainer else cs.onSurface)
@@ -908,11 +908,11 @@ private fun SkeuoUiOptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Uni
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(stringResource(resId), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
+                    Switch(checked = checked, onCheckedChange = onChange)
                 }
             }
 
-            androidx.compose.material3.OutlinedButton(
+            OutlinedButton(
                 onClick = onOpenFloatingBar,
                 modifier = Modifier.fillMaxWidth()
             ) {
