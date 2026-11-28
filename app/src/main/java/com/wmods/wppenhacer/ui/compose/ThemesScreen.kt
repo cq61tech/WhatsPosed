@@ -268,7 +268,7 @@ fun ThemesScreen(prefs: ThemesPrefs, onBack: () -> Unit) {
                     if (current == "skeuoui") {
                         Spacer(Modifier.height(10.dp))
                         SkeuoUiOptionsPanel(prefs) {
-                            onOpenFloatingBar()
+                            ctx.startActivity(Intent(ctx, FloatingBarActivity::class.java))
                         }
                     }
                 },
