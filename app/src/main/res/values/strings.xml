@@ -750,6 +750,11 @@
     <string name="skeuoui_wallpaper_picker">Home Wallpaper (Restored iOS 6)</string>
     <string name="skeuoui_wallpaper_off">Linen</string>
     <string name="skeuoui_wallpaper_dim">Readability veil</string>
+    <string name="skeuoui_accent_label">Accent Color</string>
+    <string name="skeuoui_accent_green">Green</string>
+    <string name="skeuoui_accent_silver">Silver</string>
+    <string name="skeuoui_accent_blue">iOS Blue</string>
+    <string name="skeuoui_accent_monet">Monet</string>
     <string name="skeuoui_dock_material">3D Dock Material</string>
     <string name="skeuoui_dock_glass">Glass Shelf</string>
     <string name="skeuoui_dock_metal">Perforated Metal</string>

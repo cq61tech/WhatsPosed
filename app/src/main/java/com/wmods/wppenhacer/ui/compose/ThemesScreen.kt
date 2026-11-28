@@ -94,7 +94,8 @@ class ThemesPrefs(ctx: Context) {
 
     val skeuoWallpaperEnabled = BoolState(sp, "skeuoui_wallpaper_enabled", true)
     val skeuoWallpaperId = TextState(sp, "skeuoui_wallpaper_id", "wp1")
-    val skeuoWallpaperDim = IntState(sp, "skeuoui_wallpaper_dim", 26)
+    val skeuoWallpaperDim = IntState(sp, "skeuoui_wallpaper_dim", 42)
+    val skeuoAccentMode = TextState(sp, "skeuoui_accent_mode", "green")
     val skeuoDockMaterial = TextState(sp, "skeuoui_dock_material", "glass")
     val skeuoDialogs = BoolState(sp, "skeuoui_dialogs", true)
     val skeuoTactileUi = BoolState(sp, "skeuoui_tactile_ui", true)
@@ -876,6 +877,30 @@ private fun SkeuoUiOptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Uni
                     onValueChange = { prefs.skeuoWallpaperDim.value = it.toInt() },
                     valueRange = 8f..75f,
                 )
+            }
+
+            Text(stringResource(R.string.skeuoui_accent_label), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    "green" to R.string.skeuoui_accent_green,
+                    "silver" to R.string.skeuoui_accent_silver,
+                    "blue" to R.string.skeuoui_accent_blue,
+                    "monet" to R.string.skeuoui_accent_monet,
+                ).forEach { (id, lbl) ->
+                    val sel = prefs.skeuoAccentMode.value == id
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (sel) cs.primaryContainer else cs.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, if (sel) cs.primary else cs.outlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { prefs.skeuoAccentMode.value = id }
+                    ) {
+                        Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                            Text(stringResource(lbl), style = MaterialTheme.typography.labelSmall, color = if (sel) cs.onPrimaryContainer else cs.onSurface)
+                        }
+                    }
+                }
             }
 
             Text(stringResource(R.string.skeuoui_dock_material), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)

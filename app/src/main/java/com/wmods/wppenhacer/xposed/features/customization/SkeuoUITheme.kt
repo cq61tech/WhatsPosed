@@ -3,6 +3,7 @@ package com.wmods.wppenhacer.xposed.features.customization
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -15,13 +16,17 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import com.wmods.wppenhacer.xposed.core.Feature
+import com.wmods.wppenhacer.xposed.core.FeatureLoader
 import com.wmods.wppenhacer.xposed.core.ViewHookDispatcher
 import com.wmods.wppenhacer.xposed.core.WppCore
 import com.wmods.wppenhacer.xposed.utils.Utils
@@ -36,7 +41,6 @@ class SkeuoUITheme(loader: ClassLoader, preferences: SharedPreferences) :
     private val styledViews = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
 
     @Volatile private var linenShader: BitmapShader? = null
-    @Volatile private var brushedShader: BitmapShader? = null
 
     override fun getPluginName(): String = "SkeuoUITheme"
 
@@ -56,82 +60,163 @@ class SkeuoUITheme(loader: ClassLoader, preferences: SharedPreferences) :
             }
         }
 
-        if (tactileUi) {
-            ViewHookDispatcher.onAttachedToWindow(this) { view ->
-                runCatching { onViewAttached(view) }
+        ViewHookDispatcher.onAttachedToWindow(this) { view ->
+            runCatching { onViewAttached(view, tactileUi, wallpaperActive) }
+        }
+    }
+
+    private fun resolveAccent(ctx: Context, dark: Boolean): Int {
+        return when (xprefs.getString("skeuoui_accent_mode", "green") ?: "green") {
+            "blue" -> if (dark) 0xFF4A90E2.toInt() else 0xFF2E6DA4.toInt()
+            "silver" -> if (dark) 0xFF8A95A5.toInt() else 0xFF5A6676.toInt()
+            "monet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    ContextCompat.getColor(
+                        ctx,
+                        if (dark) android.R.color.system_accent1_300 else android.R.color.system_accent1_600
+                    )
+                }.getOrDefault(if (dark) 0xFF2EC85A.toInt() else 0xFF24A848.toInt())
+            } else {
+                if (dark) 0xFF2EC85A.toInt() else 0xFF24A848.toInt()
             }
+            else -> if (dark) 0xFF2EC85A.toInt() else 0xFF24A848.toInt()
         }
     }
 
     private fun styleActivity(activity: Activity, tactileUi: Boolean, wallpaperActive: Boolean) {
         val dark = (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
+        val d = activity.resources.displayMetrics.density
         val root = activity.window?.decorView ?: return
 
         if (!wallpaperActive) {
             root.background = ProceduralSurfaceDrawable(getLinenShader(dark), dark)
         }
 
-        if (!tactileUi) return
-
-        val toolbarId = Utils.getID("toolbar", "id")
-        val toolbar = if (toolbarId > 0) activity.findViewById<View>(toolbarId) else null
-        if (toolbar != null) {
-            toolbar.backgroundTintList = null
-            toolbar.background = GlossyNavBarDrawable(dark, activity.resources.displayMetrics.density)
-            if (toolbar is ViewGroup) {
-                walkViews(toolbar, 0, 4) { v ->
-                    if (v is TextView) {
-                        v.setTextColor(0xFFFFFFFF.toInt())
-                        v.setShadowLayer(1.5f, 0f, -1.5f, 0xCC000000.toInt())
+        if (tactileUi) {
+            val toolbarId = Utils.getID("toolbar", "id")
+            val toolbar = if (toolbarId > 0) activity.findViewById<View>(toolbarId) else null
+            if (toolbar != null) {
+                toolbar.backgroundTintList = null
+                toolbar.background = GlossyNavBarDrawable(dark, wallpaperActive, d)
+                if (toolbar is ViewGroup) {
+                    walkViews(toolbar, 0, 4) { v ->
+                        if (v is TextView) {
+                            v.setTextColor(0xFFFFFFFF.toInt())
+                            v.setShadowLayer(2f, 0f, -1.5f, 0xCC000000.toInt())
+                        }
                     }
                 }
             }
         }
+
+        if (wallpaperActive && isHomeActivity(activity)) {
+            walkViews(root, 0, 10) { v ->
+                if (v is TextView) enhanceWallpaperText(v, dark)
+            }
+        }
     }
 
-    private fun onViewAttached(view: View) {
+    private fun onViewAttached(view: View, tactileUi: Boolean, wallpaperActive: Boolean) {
         if (!styledViews.add(view)) return
-        val name = idName(view) ?: return
+        val name = idName(view).orEmpty()
         val dark = (view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         val d = view.resources.displayMetrics.density
 
+        if (wallpaperActive && view is TextView && isReadableRowText(name)) {
+            enhanceWallpaperText(view, dark)
+        }
+
+        if (!tactileUi) return
+
         when {
-            name == "fab" || name == "fab_aux" || name.endsWith("_fab") -> {
-                view.backgroundTintList = null
-                view.background = MetallicBevelDrawable(
-                    cornerPx = 14f * d,
-                    accent = true,
-                    dark = dark,
-                    density = d,
-                )
-                view.elevation = 6f * d
+            isFabView(view, name) -> {
+                val accent = resolveAccent(view.context, dark)
+                fun applyFab() {
+                    view.backgroundTintList = null
+                    view.background = MetallicBevelDrawable(
+                        cornerPx = 15f * d,
+                        accentColor = accent,
+                        dark = dark,
+                        density = d,
+                    )
+                    view.elevation = 7f * d
+                    if (view is ImageView) {
+                        view.imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+                    }
+                }
+                applyFab()
+                view.post { runCatching { applyFab() } }
             }
-            name.contains("filter_chip") || name.contains("inbox_filter") -> {
+            isFilterChip(view, name) -> {
+                val accent = resolveAccent(view.context, dark)
                 view.backgroundTintList = null
                 view.background = StateListDrawable().apply {
                     addState(
                         intArrayOf(android.R.attr.state_selected),
-                        MetallicBevelDrawable(18f * d, accent = false, dark = dark, density = d, activeLed = true),
+                        MetallicBevelDrawable(18f * d, accentColor = 0, dark = dark, density = d, activeLedColor = accent),
                     )
                     addState(
                         intArrayOf(android.R.attr.state_checked),
-                        MetallicBevelDrawable(18f * d, accent = false, dark = dark, density = d, activeLed = true),
+                        MetallicBevelDrawable(18f * d, accentColor = 0, dark = dark, density = d, activeLedColor = accent),
                     )
                     addState(
                         intArrayOf(),
-                        MetallicBevelDrawable(18f * d, accent = false, dark = dark, density = d, activeLed = false),
+                        MetallicBevelDrawable(18f * d, accentColor = 0, dark = dark, density = d, activeLedColor = 0),
                     )
                 }
                 if (view is TextView) {
-                    view.setShadowLayer(1f, 0f, if (dark) -1f else 1f, if (dark) 0xBB000000.toInt() else 0xAAFFFFFF.toInt())
+                    view.setShadowLayer(1.5f, 0f, if (dark) -1f else 1f, if (dark) 0xCC000000.toInt() else 0xAAFFFFFF.toInt())
                 }
             }
-            name == "input_layout_content" || name == "entry" || name == "my_search_bar" -> {
+            name == "input_layout_content" || name == "entry" || name == "my_search_bar" || name == "search_bar" -> {
                 view.backgroundTintList = null
-                view.background = RecessedWellDrawable(18f * d, dark, d)
+                view.background = RecessedWellDrawable(20f * d, dark, d)
             }
+        }
+    }
+
+    private fun isFabView(view: View, name: String): Boolean {
+        val cls = view.javaClass.name
+        if ("FloatingActionButton" in cls) return true
+        return name == "fab" || name == "fab_aux" || name == "new_chat_fab" || name.endsWith("_fab")
+    }
+
+    private fun isFilterChip(view: View, name: String): Boolean {
+        val cls = view.javaClass.simpleName
+        if ("Chip" in cls) return true
+        return (view is TextView || view is LinearLayout) &&
+            ("filter_chip" in name || "inbox_filter" in name || "chip_button" in name)
+    }
+
+    private fun isReadableRowText(name: String): Boolean {
+        if (name.isEmpty()) return false
+        return name.contains("conversations_row") ||
+            name.contains("single_msg") ||
+            name.contains("msg_from") ||
+            name.contains("contact_name") ||
+            name.contains("status") ||
+            name.contains("subtitle") ||
+            name.contains("date")
+    }
+
+    private fun enhanceWallpaperText(tv: TextView, dark: Boolean) {
+        if (dark) {
+            tv.setShadowLayer(4f, 0f, 1.5f, 0xF0000000.toInt())
+            val c = tv.currentTextColor
+            val alpha = Color.alpha(c)
+            if (alpha > 80) {
+                val lum = ColorUtils.calculateLuminance(c)
+                val hsv = FloatArray(3)
+                Color.colorToHSV(c, hsv)
+                // Lift overly-dim neutral gray subtitles/timestamps over busy wallpapers
+                if (hsv[1] < 0.18f && lum < 0.55) {
+                    tv.setTextColor(0xE8E2E8F0.toInt())
+                }
+            }
+        } else {
+            tv.setShadowLayer(3f, 0f, 1f, 0xCCFFFFFF.toInt())
         }
     }
 
@@ -179,6 +264,11 @@ class SkeuoUITheme(loader: ClassLoader, preferences: SharedPreferences) :
         }
     }
 
+    private fun isHomeActivity(activity: Activity): Boolean {
+        val n = activity.javaClass.simpleName
+        return n.contains("Home", true) || n.contains("Main", true)
+    }
+
     private fun isExcludedActivity(activity: Activity): Boolean {
         val name = activity.javaClass.name
         return name.contains("Camera", true) || name.contains("MediaView", true) || name.contains("Call", true)
@@ -216,6 +306,7 @@ class SkeuoUITheme(loader: ClassLoader, preferences: SharedPreferences) :
 
     private class GlossyNavBarDrawable(
         private val dark: Boolean,
+        private val translucent: Boolean,
         private val density: Float,
     ) : Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -223,10 +314,21 @@ class SkeuoUITheme(loader: ClassLoader, preferences: SharedPreferences) :
         override fun draw(canvas: Canvas) {
             val b = bounds
             if (b.isEmpty) return
+            val a = if (translucent) 0xB8000000.toInt() else 0xFF000000.toInt()
             val colors = if (dark) {
-                intArrayOf(0xFF4F5661.toInt(), 0xFF333942.toInt(), 0xFF1E2229.toInt(), 0xFF282D36.toInt())
+                intArrayOf(
+                    a or 0x4D5562,
+                    a or 0x313842,
+                    a or 0x1B2028,
+                    a or 0x252B34,
+                )
             } else {
-                intArrayOf(0xFF9EB0C7.toInt(), 0xFF778DA9.toInt(), 0xFF5D7596.toInt(), 0xFF6B84A6.toInt())
+                intArrayOf(
+                    a or 0x9CB0C9,
+                    a or 0x768DA9,
+                    a or 0x5B7495,
+                    a or 0x6A84A6,
+                )
             }
             paint.style = Paint.Style.FILL
             paint.shader = LinearGradient(
@@ -247,15 +349,15 @@ class SkeuoUITheme(loader: ClassLoader, preferences: SharedPreferences) :
 
         override fun setAlpha(alpha: Int) {}
         override fun setColorFilter(cf: ColorFilter?) {}
-        override fun getOpacity(): Int = PixelFormat.OPAQUE
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     private class MetallicBevelDrawable(
         private val cornerPx: Float,
-        private val accent: Boolean,
+        private val accentColor: Int,
         private val dark: Boolean,
         private val density: Float,
-        private val activeLed: Boolean = false,
+        private val activeLedColor: Int = 0,
     ) : Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rect = RectF()
@@ -279,31 +381,36 @@ class SkeuoUITheme(loader: ClassLoader, preferences: SharedPreferences) :
             val inset = 1f * density
             rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
 
-            val grad = when {
-                accent && pressed -> intArrayOf(0xFF1F4E8C.toInt(), 0xFF2B67B0.toInt())
-                accent -> intArrayOf(0xFF5CA4F2.toInt(), 0xFF2B6CB8.toInt(), 0xFF1D4F8E.toInt())
-                dark && pressed -> intArrayOf(0xFF22262C.toInt(), 0xFF333942.toInt())
-                dark -> intArrayOf(0xFF4D545F.toInt(), 0xFF353B44.toInt(), 0xFF262B32.toInt())
-                pressed -> intArrayOf(0xFFB4BCC6.toInt(), 0xFFD6DCE4.toInt())
-                else -> intArrayOf(0xFFF3F6FA.toInt(), 0xFFD2D8E0.toInt(), 0xFFB8C0CA.toInt())
+            val grad = if (accentColor != 0) {
+                val hi = ColorUtils.blendARGB(accentColor, Color.WHITE, 0.32f)
+                val mid = accentColor
+                val lo = ColorUtils.blendARGB(accentColor, Color.BLACK, 0.30f)
+                if (pressed) intArrayOf(lo, mid) else intArrayOf(hi, mid, lo)
+            } else if (dark) {
+                if (pressed) intArrayOf(0xDD1E2228.toInt(), 0xDD30363F.toInt())
+                else intArrayOf(0xD84B525E.toInt(), 0xD8313741.toInt(), 0xE222272F.toInt())
+            } else {
+                if (pressed) intArrayOf(0xE0B4BCC6.toInt(), 0xE0D6DCE4.toInt())
+                else intArrayOf(0xEEF3F6FA.toInt(), 0xE6D2D8E0.toInt(), 0xE6B8C0CA.toInt())
             }
+
             paint.style = Paint.Style.FILL
             paint.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, grad, null, Shader.TileMode.CLAMP)
             canvas.drawRoundRect(rect, cornerPx, cornerPx, paint)
 
             paint.shader = null
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 1.1f * density
-            paint.color = if (pressed) 0x88000000.toInt() else if (dark) 0x55FFFFFF.toInt() else 0xCCFFFFFF.toInt()
+            paint.strokeWidth = 1.15f * density
+            paint.color = if (pressed) 0x88000000.toInt() else if (dark || accentColor != 0) 0x66FFFFFF.toInt() else 0xCCFFFFFF.toInt()
             canvas.drawRoundRect(rect, cornerPx, cornerPx, paint)
 
-            if (activeLed) {
+            if (activeLedColor != 0) {
                 val cx = rect.left + 8f * density
                 val cy = rect.centerY()
                 paint.style = Paint.Style.FILL
-                paint.color = 0x5500F0D4.toInt()
+                paint.color = ColorUtils.setAlphaComponent(activeLedColor, 110)
                 canvas.drawCircle(cx, cy, 4.5f * density, paint)
-                paint.color = 0xFF00F0D4.toInt()
+                paint.color = ColorUtils.blendARGB(activeLedColor, Color.WHITE, 0.25f)
                 canvas.drawCircle(cx, cy, 2.2f * density, paint)
             }
         }
@@ -330,8 +437,8 @@ class SkeuoUITheme(loader: ClassLoader, preferences: SharedPreferences) :
             paint.style = Paint.Style.FILL
             paint.shader = LinearGradient(
                 0f, rect.top, 0f, rect.bottom,
-                if (dark) intArrayOf(0xFF14171C.toInt(), 0xFF1F242C.toInt())
-                else intArrayOf(0xFFD5DBE3.toInt(), 0xFFF7F9FC.toInt()),
+                if (dark) intArrayOf(0xCC12151B.toInt(), 0xB81E232B.toInt())
+                else intArrayOf(0xD8D5DBE3.toInt(), 0xE6F7F9FC.toInt()),
                 null,
                 Shader.TileMode.CLAMP,
             )
@@ -340,7 +447,7 @@ class SkeuoUITheme(loader: ClassLoader, preferences: SharedPreferences) :
             paint.shader = null
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 1f * density
-            paint.color = if (dark) 0x55000000.toInt() else 0x44000000.toInt()
+            paint.color = if (dark) 0x66000000.toInt() else 0x44000000.toInt()
             canvas.drawRoundRect(rect, cornerPx, cornerPx, paint)
         }
 

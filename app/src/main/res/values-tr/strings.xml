@@ -676,6 +676,11 @@
     <string name="skeuoui_wallpaper_picker">Ana Ekran Duvar Kağıdı (iOS 6)</string>
     <string name="skeuoui_wallpaper_off">Keten</string>
     <string name="skeuoui_wallpaper_dim">Okunabilirlik perdesi</string>
+    <string name="skeuoui_accent_label">Vurgu Rengi</string>
+    <string name="skeuoui_accent_green">Yeşil</string>
+    <string name="skeuoui_accent_silver">Gümüş</string>
+    <string name="skeuoui_accent_blue">iOS Mavi</string>
+    <string name="skeuoui_accent_monet">Monet</string>
     <string name="skeuoui_dock_material">3D Dock Materyali</string>
     <string name="skeuoui_dock_glass">Cam Raf</string>
     <string name="skeuoui_dock_metal">Delikli Metal</string>

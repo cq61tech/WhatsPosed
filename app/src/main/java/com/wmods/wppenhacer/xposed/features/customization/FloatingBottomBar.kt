@@ -110,6 +110,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
     private class WindowTouchHub {
         var scrollHider: ScrollHider? = null
         var liquidController: LiquidGlassController? = null
+        var skeuoController: SkeuoDockDragController? = null
     }
 
     private val processedBars = WeakHashMap<ViewGroup, Boolean>()
@@ -120,6 +121,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
     private val barColors = WeakHashMap<ViewGroup, Int>()
     private val glassDrawables = WeakHashMap<ViewGroup, GlassDrawable>()
     private val liquidControllers = WeakHashMap<ViewGroup, LiquidGlassController>()
+    private val skeuoControllers = WeakHashMap<ViewGroup, SkeuoDockDragController>()
     private val styledViews = WeakHashMap<View, Int>()
     private val touchHubs = WeakHashMap<Activity, WindowTouchHub>()
 
@@ -343,10 +345,13 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         if (style.skeuoDock) {
             bar.clipChildren = false
             bar.clipToPadding = false
-            bar.background = SkeuoDockDrawable(
-                metal = style.skeuoMetal,
-                density = bar.resources.displayMetrics.density,
-            )
+            val existing = bar.background as? SkeuoDockDrawable
+            if (existing == null || existing.metal != style.skeuoMetal) {
+                bar.background = SkeuoDockDrawable(
+                    metal = style.skeuoMetal,
+                    density = bar.resources.displayMetrics.density,
+                )
+            }
         } else if (style.materialPill) {
             val mp = resolveMaterialPillPalette(bar.context, light, style)
             val pillRadius = max(radius, Utils.dipToPixels(36f).toFloat())
@@ -418,6 +423,14 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             }
             controller.attach()
             installTouchHub(bar, container, style)
+        } else if (style.skeuoDock) {
+            val dockBg = bar.background as? SkeuoDockDrawable
+            if (dockBg != null) {
+                val sc = skeuoControllers.getOrPut(bar) { SkeuoDockDragController(bar, dockBg) }
+                sc.updateDrawable(dockBg)
+                sc.attach()
+                installTouchHub(bar, container, style)
+            }
         }
     }
 
@@ -714,25 +727,13 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         menuGroup.clipToPadding = false
         val liftPx = -Utils.dipToPixels(2.5f).toFloat()
         val selTint = 0xFFFFFFFF.toInt()
-        val unselTint = 0xD8DCE4EE.toInt()
+        val unselTint = 0xCCD8E2EE.toInt()
         val csl = tintList(selTint, unselTint)
         for (i in 0 until menuGroup.childCount) {
             val child = menuGroup.getChildAt(i) as? ViewGroup ?: continue
             child.clipChildren = false
             child.clipToPadding = false
-            val selBg = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x55FFFFFF.toInt(), 0x18FFFFFF.toInt()),
-            ).apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = Utils.dipToPixels(10f).toFloat()
-                setStroke(Utils.dipToPixels(1f).coerceAtLeast(1), 0x66FFFFFF.toInt())
-            }
-            child.background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_selected), selBg)
-                addState(intArrayOf(android.R.attr.state_checked), selBg)
-                addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
-            }
+            child.background = null
             walk(child) { v ->
                 when (v) {
                     is ImageView -> {
@@ -741,15 +742,16 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                     }
                     is TextView -> {
                         v.setTextColor(csl)
-                        v.setShadowLayer(2f, 0f, 1.5f, 0xCC000000.toInt())
+                        v.setShadowLayer(2.6f, 0f, 1.5f, 0xEE000000.toInt())
                     }
                 }
             }
         }
+        skeuoControllers[bar]?.syncToSelected(animate = false)
     }
 
     private class SkeuoDockDrawable(
-        private val metal: Boolean,
+        val metal: Boolean,
         private val density: Float,
     ) : android.graphics.drawable.Drawable() {
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -758,6 +760,17 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         private val dotPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = 0x5A1C2026.toInt()
             style = android.graphics.Paint.Style.FILL
+        }
+
+        private var glowX = -1f
+        private var glowWidth = 0f
+        private var glowIntensity = 1f
+
+        fun setGlow(centerX: Float, tabWidth: Float, intensity: Float = 1f) {
+            glowX = centerX
+            glowWidth = tabWidth
+            glowIntensity = intensity
+            invalidateSelf()
         }
 
         override fun draw(canvas: android.graphics.Canvas) {
@@ -796,7 +809,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             }
             canvas.drawPath(path, paint)
 
-            // 2. Diagonal glass sheen or perforated metal grid clipped to shelf
+            // 2. Texture + active tab white base glow clipped strictly inside 3D shelf
             val save = canvas.save()
             canvas.clipPath(path)
             if (metal) {
@@ -814,20 +827,65 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             } else {
                 paint.shader = android.graphics.LinearGradient(
                     b.left + w * 0.12f, shelfTop, b.left + w * 0.62f, shelfBottom,
-                    intArrayOf(0x00FFFFFF, 0x52FFFFFF.toInt(), 0x00FFFFFF),
+                    intArrayOf(0x00FFFFFF, 0x42FFFFFF.toInt(), 0x00FFFFFF),
                     floatArrayOf(0f, 0.45f, 1f),
                     android.graphics.Shader.TileMode.CLAMP,
                 )
                 canvas.drawPath(path, paint)
             }
+
+            if (glowX >= 0f && glowWidth > 4f) {
+                val gy = shelfTop + (shelfBottom - shelfTop) * 0.52f
+                val rOuter = (glowWidth * 0.54f).coerceAtLeast(28f * density)
+                val rCore = (glowWidth * 0.30f).coerceAtLeast(16f * density)
+                val a1 = (242 * glowIntensity).toInt().coerceIn(0, 255)
+                val a2 = (145 * glowIntensity).toInt().coerceIn(0, 255)
+                val a3 = (45 * glowIntensity).toInt().coerceIn(0, 255)
+
+                val gs = canvas.save()
+                canvas.translate(glowX, gy)
+                canvas.scale(1.38f, 0.68f)
+                paint.style = android.graphics.Paint.Style.FILL
+                paint.shader = android.graphics.RadialGradient(
+                    0f, 0f, rOuter,
+                    intArrayOf((a1 shl 24) or 0xFFFFFF, (a2 shl 24) or 0xFFFFFF, (a3 shl 24) or 0xFFFFFF, 0x00FFFFFF),
+                    floatArrayOf(0f, 0.38f, 0.72f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
+                canvas.drawCircle(0f, 0f, rOuter, paint)
+                paint.shader = android.graphics.RadialGradient(
+                    0f, -2f * density, rCore,
+                    intArrayOf((a1 shl 24) or 0xFFFFFF, 0x00FFFFFF),
+                    floatArrayOf(0f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
+                canvas.drawCircle(0f, -2f * density, rCore, paint)
+                canvas.restoreToCount(gs)
+            }
             canvas.restoreToCount(save)
 
-            // 3. Crisp 1dp top glass specular edge
+            // 3. Crisp top specular edge + extra white glow behind active icon
             paint.shader = null
             paint.style = android.graphics.Paint.Style.STROKE
             paint.strokeWidth = 1.2f * density
             paint.color = 0xCCFFFFFF.toInt()
             canvas.drawLine(b.left + insetX, shelfTop, b.right - insetX, shelfTop, paint)
+
+            if (glowX >= 0f && glowWidth > 4f) {
+                val rRim = (glowWidth * 0.56f).coerceAtLeast(26f * density)
+                val x1 = (glowX - rRim).coerceAtLeast(b.left + insetX)
+                val x2 = (glowX + rRim).coerceAtMost(b.right - insetX)
+                if (x2 > x1) {
+                    paint.strokeWidth = 2.4f * density
+                    paint.shader = android.graphics.LinearGradient(
+                        x1, shelfTop, x2, shelfTop,
+                        intArrayOf(0x00FFFFFF, 0xFFFFFFFF.toInt(), 0x00FFFFFF),
+                        floatArrayOf(0f, 0.5f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+                    canvas.drawLine(x1, shelfTop, x2, shelfTop, paint)
+                }
+            }
 
             // 4. 3D Front thickness lip (brushed aluminum vertical edge)
             lipRect.set(b.left.toFloat(), shelfBottom, b.right.toFloat(), b.bottom.toFloat())
@@ -839,6 +897,24 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                 android.graphics.Shader.TileMode.CLAMP,
             )
             canvas.drawRect(lipRect, paint)
+
+            if (glowX >= 0f && glowWidth > 4f) {
+                val rLip = (glowWidth * 0.60f).coerceAtLeast(28f * density)
+                val aLip = (230 * glowIntensity).toInt().coerceIn(0, 255)
+                paint.shader = android.graphics.LinearGradient(
+                    glowX - rLip, lipRect.top, glowX + rLip, lipRect.top,
+                    intArrayOf(0x00FFFFFF, (aLip shl 24) or 0xFFFFFF, 0x00FFFFFF),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(
+                    (glowX - rLip).coerceAtLeast(lipRect.left),
+                    lipRect.top,
+                    (glowX + rLip).coerceAtMost(lipRect.right),
+                    lipRect.bottom,
+                    paint,
+                )
+            }
 
             // 5. Crisp lip highlight & bottom contact shadow
             paint.shader = null
@@ -852,6 +928,222 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         override fun setAlpha(alpha: Int) {}
         override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
         override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    private class SkeuoDockDragController(
+        private val bar: ViewGroup,
+        private var dockDrawable: SkeuoDockDrawable,
+    ) {
+        private val loc = IntArray(2)
+        private val touchSlop = android.view.ViewConfiguration.get(bar.context).scaledTouchSlop.toFloat()
+        private var attached = false
+        private var tracking = false
+        private var dragging = false
+        private var downX = 0f
+        private var downY = 0f
+        private var currentGlowX = -1f
+        private var currentTabW = 0f
+        private var lastSelectedIdx = -1
+        private var hoveredIdx = -1
+        private var anim: android.animation.ValueAnimator? = null
+
+        private val preDrawListener = android.view.ViewTreeObserver.OnPreDrawListener {
+            if (!dragging && bar.isAttachedToWindow && bar.width > 0) {
+                val tabs = findTabs()
+                val sel = findSelectedIndex(tabs)
+                if (sel >= 0 && (sel != lastSelectedIdx || currentGlowX < 0f)) {
+                    val shouldAnim = lastSelectedIdx >= 0 && currentGlowX >= 0f
+                    lastSelectedIdx = sel
+                    moveGlowToTab(tabs, sel, animate = shouldAnim)
+                }
+            }
+            true
+        }
+
+        fun updateDrawable(d: SkeuoDockDrawable) {
+            dockDrawable = d
+            if (currentGlowX >= 0f && currentTabW > 0f) {
+                dockDrawable.setGlow(currentGlowX, currentTabW, 1f)
+            }
+        }
+
+        fun attach() {
+            if (attached) {
+                syncToSelected(animate = false)
+                return
+            }
+            attached = true
+            bar.viewTreeObserver.addOnPreDrawListener(preDrawListener)
+            bar.post { syncToSelected(animate = false) }
+        }
+
+        fun syncToSelected(animate: Boolean) {
+            if (!bar.isAttachedToWindow || bar.width <= 0) return
+            val tabs = findTabs()
+            if (tabs.isEmpty()) return
+            val sel = findSelectedIndex(tabs).coerceAtLeast(0)
+            lastSelectedIdx = sel
+            moveGlowToTab(tabs, sel, animate = animate)
+        }
+
+        private fun moveGlowToTab(tabs: List<View>, idx: Int, animate: Boolean) {
+            val tab = tabs.getOrNull(idx) ?: return
+            val targetX = tabCenterInBar(tab)
+            val tabW = tab.width.toFloat().coerceAtLeast(1f)
+            currentTabW = tabW
+            anim?.cancel()
+            if (!animate || currentGlowX < 0f) {
+                currentGlowX = targetX
+                dockDrawable.setGlow(targetX, tabW, 1f)
+                return
+            }
+            val startX = currentGlowX
+            anim = android.animation.ValueAnimator.ofFloat(startX, targetX).apply {
+                duration = 210L
+                interpolator = android.view.animation.DecelerateInterpolator(1.8f)
+                addUpdateListener { va ->
+                    currentGlowX = va.animatedValue as Float
+                    dockDrawable.setGlow(currentGlowX, tabW, 1f)
+                }
+                start()
+            }
+        }
+
+        fun onDispatchTouchEvent(ev: MotionEvent, original: Window.Callback): Boolean {
+            if (!bar.isAttachedToWindow || !bar.isShown || bar.width <= 0) return false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    bar.getLocationOnScreen(loc)
+                    val inside = ev.rawX >= loc[0] && ev.rawX <= loc[0] + bar.width &&
+                        ev.rawY >= loc[1] && ev.rawY <= loc[1] + bar.height
+                    if (inside) {
+                        tracking = true
+                        dragging = false
+                        downX = ev.rawX
+                        downY = ev.rawY
+                        hoveredIdx = lastSelectedIdx
+                    } else {
+                        tracking = false
+                        dragging = false
+                    }
+                    return false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!tracking) return false
+                    val dx = kotlin.math.abs(ev.rawX - downX)
+                    val dy = kotlin.math.abs(ev.rawY - downY)
+                    if (!dragging) {
+                        if (dx > touchSlop * 0.75f && dx > dy * 0.8f) {
+                            dragging = true
+                            anim?.cancel()
+                            val cancelEv = MotionEvent.obtain(ev)
+                            cancelEv.action = MotionEvent.ACTION_CANCEL
+                            runCatching { original.dispatchTouchEvent(cancelEv) }
+                            cancelEv.recycle()
+                        } else {
+                            return false
+                        }
+                    }
+                    bar.getLocationOnScreen(loc)
+                    val tabs = findTabs()
+                    if (tabs.isNotEmpty()) {
+                        val firstCx = tabCenterInBar(tabs.first())
+                        val lastCx = tabCenterInBar(tabs.last())
+                        val localX = (ev.rawX - loc[0]).coerceIn(firstCx, lastCx)
+                        val tabW = tabs.first().width.toFloat().coerceAtLeast(1f)
+                        currentGlowX = localX
+                        currentTabW = tabW
+                        dockDrawable.setGlow(localX, tabW * 1.08f, 1.15f)
+                        val nearest = nearestTabIndex(tabs, localX)
+                        if (nearest != hoveredIdx) {
+                            hoveredIdx = nearest
+                            bar.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!tracking) return false
+                    val wasDragging = dragging
+                    tracking = false
+                    dragging = false
+                    if (wasDragging) {
+                        val tabs = findTabs()
+                        if (tabs.isNotEmpty()) {
+                            bar.getLocationOnScreen(loc)
+                            val localX = (ev.rawX - loc[0]).coerceIn(0f, bar.width.toFloat())
+                            val targetIdx = nearestTabIndex(tabs, localX)
+                            lastSelectedIdx = targetIdx
+                            moveGlowToTab(tabs, targetIdx, animate = true)
+                            if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                                tabs[targetIdx].performClick()
+                            }
+                        }
+                        return true
+                    } else {
+                        bar.postDelayed({ syncToSelected(animate = true) }, 45L)
+                        bar.postDelayed({ syncToSelected(animate = true) }, 160L)
+                        return false
+                    }
+                }
+            }
+            return false
+        }
+
+        private fun findTabs(): List<View> {
+            val group = if (bar.childCount == 1 && bar.getChildAt(0) is ViewGroup) {
+                bar.getChildAt(0) as ViewGroup
+            } else {
+                bar
+            }
+            val list = ArrayList<View>(group.childCount)
+            for (i in 0 until group.childCount) {
+                val c = group.getChildAt(i)
+                if (c.visibility == View.VISIBLE && c.width > 0) list.add(c)
+            }
+            list.sortBy { it.left }
+            return list
+        }
+
+        private fun tabCenterInBar(tab: View): Float {
+            var x = tab.left + tab.width * 0.5f
+            var p = tab.parent
+            while (p is View && p !== bar) {
+                x += p.left
+                p = p.parent
+            }
+            return x
+        }
+
+        private fun findSelectedIndex(tabs: List<View>): Int {
+            for (i in tabs.indices) {
+                if (isTabSelected(tabs[i])) return i
+            }
+            return -1
+        }
+
+        private fun isTabSelected(v: View): Boolean {
+            if (v.isSelected || v.isActivated) return true
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    if (isTabSelected(v.getChildAt(i))) return true
+                }
+            }
+            return false
+        }
+
+        private fun nearestTabIndex(tabs: List<View>, localX: Float): Int {
+            var best = 0
+            var bestDist = Float.MAX_VALUE
+            for (i in tabs.indices) {
+                val d = kotlin.math.abs(tabCenterInBar(tabs[i]) - localX)
+                if (d < bestDist) {
+                    bestDist = d
+                    best = i
+                }
+            }
+            return best
+        }
     }
 
     private fun applyMiuixPillTabs(bar: ViewGroup, light: Boolean, style: Style) {
@@ -917,7 +1209,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
     }
 
     private fun installTouchHub(bar: ViewGroup, container: ViewGroup, style: Style) {
-        if (!style.hideOnScroll && !style.liquid) return
+        if (!style.hideOnScroll && !style.liquid && !style.skeuoDock) return
         val activity = findActivity(bar.context) ?: return
         val existing = touchHubs[activity]
         if (existing != null) {
@@ -928,6 +1220,9 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                 existing.liquidController = liquidControllers[bar]
                 existing.scrollHider?.attachLiquid(liquidControllers[bar])
             }
+            if (style.skeuoDock) {
+                existing.skeuoController = skeuoControllers[bar]
+            }
             return
         }
 
@@ -935,6 +1230,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val original = window.callback ?: return
         val hub = WindowTouchHub().apply {
             if (style.liquid) liquidController = liquidControllers[bar]
+            if (style.skeuoDock) skeuoController = skeuoControllers[bar]
             if (style.hideOnScroll) scrollHider = ScrollHider(container, bar, style.fade, liquidController)
         }
         touchHubs[activity] = hub
@@ -945,6 +1241,10 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                 if (ev != null) {
                     val liquid = hub.liquidController
                     if (liquid != null && liquid.onDispatchTouchEvent(ev, original)) {
+                        return@InvocationHandler true
+                    }
+                    val skeuo = hub.skeuoController
+                    if (skeuo != null && skeuo.onDispatchTouchEvent(ev, original)) {
                         return@InvocationHandler true
                     }
                     hub.scrollHider?.onTouch(ev)

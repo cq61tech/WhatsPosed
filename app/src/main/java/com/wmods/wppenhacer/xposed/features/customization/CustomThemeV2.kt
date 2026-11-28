@@ -415,8 +415,23 @@ class CustomThemeV2(loader: ClassLoader, preferences: SharedPreferences) :
             }
         } else if (isSkeuoTheme) {
             val dark = DesignUtils.isNightMode()
-            primaryColorInt = if (dark) 0xFF4A90E2.toInt() else 0xFF2E6DA4.toInt()
-            textColorInt = if (dark) 0xFFF2F5F9.toInt() else 0xFF1A1E24.toInt()
+            val accentMode = xprefs.getString("skeuoui_accent_mode", "green") ?: "green"
+            primaryColorInt = when (accentMode) {
+                "blue" -> if (dark) 0xFF4A90E2.toInt() else 0xFF2E6DA4.toInt()
+                "silver" -> if (dark) 0xFF9AA5B4.toInt() else 0xFF5A6676.toInt()
+                "monet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching {
+                        ContextCompat.getColor(
+                            FeatureLoader.moduleContext,
+                            if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600
+                        )
+                    }.getOrDefault(if (dark) 0xFF2EC85A.toInt() else 0xFF24A848.toInt())
+                } else {
+                    if (dark) 0xFF2EC85A.toInt() else 0xFF24A848.toInt()
+                }
+                else -> if (dark) 0xFF2EC85A.toInt() else 0xFF24A848.toInt()
+            }
+            textColorInt = if (dark) 0xFFF5F7FA.toInt() else 0xFF161A20.toInt()
             backgroundColorInt = if (dark) 0xFF1A1D22.toInt() else 0xFFD6DBE2.toInt()
         } else if (isMiuixTheme) {
             val dark = DesignUtils.isNightMode()
@@ -608,7 +623,8 @@ class CustomThemeV2(loader: ClassLoader, preferences: SharedPreferences) :
             firstChild.background = null
             firstChild.backgroundTintList = null
         }
-        if (toolbar != null) {
+        val keepSkeuoNav = ThemeCoordinator.isSkeuoUi(xprefs) && xprefs.getBoolean("skeuoui_tactile_ui", true)
+        if (toolbar != null && !keepSkeuoNav) {
             ReflectionUtils.setAdditionalInstanceField(toolbar, FIELD_WALLPAPER_TOOLBAR, true)
             toolbar.background = null
             toolbar.backgroundTintList = null
@@ -617,7 +633,7 @@ class CustomThemeV2(loader: ClassLoader, preferences: SharedPreferences) :
 
         val isSkeuo = ThemeCoordinator.isSkeuoUi(xprefs)
         val wpId = if (isSkeuo) (xprefs.getString("skeuoui_wallpaper_id", "wp1") ?: "wp1") else (xprefs.getString("miuix_wallpaper_id", "wp1") ?: "wp1")
-        val dimPct = (if (isSkeuo) xprefs.getInt("skeuoui_wallpaper_dim", 26) else xprefs.getInt("miuix_wallpaper_dim", 38)).coerceIn(8, 82)
+        val dimPct = (if (isSkeuo) xprefs.getInt("skeuoui_wallpaper_dim", 42) else xprefs.getInt("miuix_wallpaper_dim", 38)).coerceIn(8, 82)
         val dark = DesignUtils.isNightMode()
 
         val container = FrameLayout(rootView.context).apply {
