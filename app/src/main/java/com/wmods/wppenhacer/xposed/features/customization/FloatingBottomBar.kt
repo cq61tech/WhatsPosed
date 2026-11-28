@@ -1167,8 +1167,10 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         }
 
         private var lastCallback: Window.Callback? = null
+        private var detached = false
 
         fun attach() {
+            detached = false
             if (overlayView.parent !== rootView) {
                 (overlayView.parent as? ViewGroup)?.removeView(overlayView)
                 rootView.addView(
@@ -1185,9 +1187,15 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         }
 
         fun detach() {
+            detached = true
             handler.removeCallbacks(holdRunnable)
             overlayView.stopAnimations()
-            (overlayView.parent as? ViewGroup)?.removeView(overlayView)
+            val parent = overlayView.parent as? ViewGroup ?: return
+            handler.post {
+                if (detached && overlayView.parent === parent) {
+                    parent.removeView(overlayView)
+                }
+            }
         }
 
         fun cancelDragImmediate() {
