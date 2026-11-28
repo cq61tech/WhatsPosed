@@ -35,7 +35,7 @@ import java.util.Locale
 class ThemedDialogEngine(loader: ClassLoader, preferences: SharedPreferences) :
     Feature(loader, preferences) {
 
-    enum class DialogStyle { NONE, MIUIX, IOS27, MONET }
+    enum class DialogStyle { NONE, MIUIX, IOS27, MONET, SKEUOUI }
 
     data class DialogPalette(
         val style: DialogStyle,
@@ -217,7 +217,7 @@ class ThemedDialogEngine(loader: ClassLoader, preferences: SharedPreferences) :
         )
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         val rawWidth = (dm.widthPixels - sideMargin * 2).coerceAtLeast(Utils.dipToPixels(272f))
-        val targetWidth = if (style == DialogStyle.IOS27) {
+        val targetWidth = if (style == DialogStyle.IOS27 || style == DialogStyle.SKEUOUI) {
             rawWidth.coerceAtMost(Utils.dipToPixels(336f))
         } else {
             rawWidth
@@ -246,7 +246,9 @@ class ThemedDialogEngine(loader: ClassLoader, preferences: SharedPreferences) :
 
         // Keep horizontal padding = 0 on AlertDialogLayout to prevent right-edge clipping
         card.backgroundTintList = null
-        card.background = if (style == DialogStyle.IOS27) {
+        card.background = if (style == DialogStyle.SKEUOUI) {
+            SkeuoAlertDrawable(Utils.dipToPixels(13f).toFloat(), Utils.dipToPixels(2f).toFloat())
+        } else if (style == DialogStyle.IOS27) {
             val topTint = if (p.dark) 0xD22C303A.toInt() else 0xF0FFFFFF.toInt()
             val botTint = if (p.dark) 0xDC16181F.toInt() else 0xE2EEF3FA.toInt()
             GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(topTint, botTint)).apply {
@@ -271,8 +273,25 @@ class ThemedDialogEngine(loader: ClassLoader, preferences: SharedPreferences) :
 
         val titleTv = findDialogView(card, ctx, "alertTitle") as? TextView
         val titleStr = titleTv?.text?.toString()?.trim().orEmpty()
+        if (style == DialogStyle.SKEUOUI && card.getTag(0x534B4555) == null) {
+            card.setTag(0x534B4555, true)
+            val kf0 = android.animation.Keyframe.ofFloat(0f, 0.05f)
+            val kf1 = android.animation.Keyframe.ofFloat(0.45f, 1.10f)
+            val kf2 = android.animation.Keyframe.ofFloat(0.75f, 0.92f)
+            val kf3 = android.animation.Keyframe.ofFloat(1f, 1.0f)
+            val pvhX = android.animation.PropertyValuesHolder.ofKeyframe(View.SCALE_X, kf0, kf1, kf2, kf3)
+            val pvhY = android.animation.PropertyValuesHolder.ofKeyframe(View.SCALE_Y, kf0, kf1, kf2, kf3)
+            val pvhA = android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 0f, 1f)
+            android.animation.ObjectAnimator.ofPropertyValuesHolder(card, pvhX, pvhY, pvhA).apply {
+                duration = 310L
+                start()
+            }
+        }
         if (titleTv != null && titleStr.isNotEmpty()) {
             titleTv.background = null
+            if (style == DialogStyle.SKEUOUI) {
+                titleTv.setShadowLayer(1.5f, 0f, -1.5f, 0xCC000000.toInt())
+            }
             titleTv.backgroundTintList = null
             val centerTitle = style != DialogStyle.MONET
             titleTv.gravity = if (centerTitle) Gravity.CENTER_HORIZONTAL else Gravity.START
@@ -465,7 +484,12 @@ class ThemedDialogEngine(loader: ClassLoader, preferences: SharedPreferences) :
                     setTextColor(fgColor)
                     if (boldTf != null) typeface = boldTf else setTypeface(typeface, Typeface.BOLD)
                     setPadding(Utils.dipToPixels(14f), 0, Utils.dipToPixels(14f), 0)
-                    background = if (style == DialogStyle.IOS27) {
+                    if (style == DialogStyle.SKEUOUI) {
+                        setShadowLayer(1.5f, 0f, -1.5f, 0xCC000000.toInt())
+                    }
+                    background = if (style == DialogStyle.SKEUOUI) {
+                        SkeuoAlertButtonDrawable(isPrimary, destructive, Utils.dipToPixels(7f).toFloat())
+                    } else if (style == DialogStyle.IOS27) {
                         val (gTop, gBot, rim) = when {
                             isPrimary && destructive -> Triple(
                                 if (p.dark) 0xB8FF5C54.toInt() else 0xCCFF5247.toInt(),
@@ -546,8 +570,119 @@ class ThemedDialogEngine(loader: ClassLoader, preferences: SharedPreferences) :
         }
     }
 
+    private class SkeuoAlertDrawable(
+        private val cornerPx: Float,
+        private val borderPx: Float,
+    ) : android.graphics.drawable.Drawable() {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val rect = android.graphics.RectF()
+        private val clipPath = android.graphics.Path()
+        private val glossRect = android.graphics.RectF()
+
+        override fun draw(canvas: android.graphics.Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            val inset = borderPx * 0.5f
+            rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
+            clipPath.reset()
+            clipPath.addRoundRect(rect, cornerPx, cornerPx, android.graphics.Path.Direction.CW)
+
+            val save = canvas.save()
+            canvas.clipPath(clipPath)
+
+            paint.style = android.graphics.Paint.Style.FILL
+            paint.shader = android.graphics.LinearGradient(
+                0f, rect.top, 0f, rect.bottom,
+                intArrayOf(0xD81B3568.toInt(), 0xE60F2147.toInt(), 0xEE091532.toInt()),
+                floatArrayOf(0f, 0.55f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(rect, paint)
+
+            // iOS 6 curved upper glass gloss arc
+            glossRect.set(rect.left - rect.width() * 0.25f, rect.top - rect.height() * 0.65f, rect.right + rect.width() * 0.25f, rect.top + rect.height() * 0.34f)
+            paint.shader = android.graphics.LinearGradient(
+                0f, rect.top, 0f, glossRect.bottom,
+                intArrayOf(0x78FFFFFF.toInt(), 0x20FFFFFF.toInt()),
+                null,
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            canvas.drawOval(glossRect, paint)
+            canvas.restoreToCount(save)
+
+            // Inner dark hairline + crisp 2dp silver-white outer border
+            paint.shader = null
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = borderPx
+            paint.color = 0xEBEFF4FA.toInt()
+            canvas.drawRoundRect(rect, cornerPx, cornerPx, paint)
+        }
+
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    private class SkeuoAlertButtonDrawable(
+        private val primary: Boolean,
+        private val destructive: Boolean,
+        private val cornerPx: Float,
+    ) : android.graphics.drawable.Drawable() {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val rect = android.graphics.RectF()
+        private var pressed = false
+
+        override fun isStateful(): Boolean = true
+
+        override fun onStateChange(state: IntArray): Boolean {
+            val now = state.contains(android.R.attr.state_pressed)
+            if (now != pressed) {
+                pressed = now
+                invalidateSelf()
+                return true
+            }
+            return false
+        }
+
+        override fun draw(canvas: android.graphics.Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            rect.set(b.left + 1f, b.top + 1f, b.right - 1f, b.bottom - 1f)
+            val midY = rect.centerY()
+
+            val (topA, topB, botA, botB) = when {
+                destructive && pressed -> intArrayOf(0xE08F1C1C.toInt(), 0xE0721313.toInt(), 0xE85F0E0E.toInt(), 0xE87A1818.toInt())
+                destructive -> intArrayOf(0xD8DE5959.toInt(), 0xD8C23636.toInt(), 0xE6A41E1E.toInt(), 0xE6BD2B2B.toInt())
+                primary && pressed -> intArrayOf(0xE02D4B7A.toInt(), 0xE01F3963.toInt(), 0xE8162C50.toInt(), 0xE8243E6B.toInt())
+                primary -> intArrayOf(0xCC9AB2D4.toInt(), 0xCC6282B0.toInt(), 0xD83B5E91.toInt(), 0xD85778AA.toInt())
+                pressed -> intArrayOf(0xCC24385B.toInt(), 0xCC182947.toInt(), 0xD812203A.toInt(), 0xD81C2E4F.toInt())
+                else -> intArrayOf(0xAA6A82AB.toInt(), 0xAA3F5782.toInt(), 0xC4253B63.toInt(), 0xC439527E.toInt())
+            }
+
+            paint.style = android.graphics.Paint.Style.FILL
+            paint.shader = android.graphics.LinearGradient(
+                0f, rect.top, 0f, rect.bottom,
+                intArrayOf(topA, topB, botA, botB),
+                floatArrayOf(0f, 0.495f, 0.505f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            canvas.drawRoundRect(rect, cornerPx, cornerPx, paint)
+
+            paint.shader = null
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = 1.5f
+            paint.color = if (pressed) 0x99060E1F.toInt() else 0x88D8E4F5.toInt()
+            canvas.drawRoundRect(rect, cornerPx, cornerPx, paint)
+        }
+
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
     companion object {
         fun resolveActiveStyle(prefs: SharedPreferences): DialogStyle = when {
+            ThemeCoordinator.isSkeuoUi(prefs) && prefs.getBoolean("skeuoui_dialogs", true) -> DialogStyle.SKEUOUI
             ThemeCoordinator.isMiuix(prefs) && prefs.getBoolean("miuix_dialogs", true) -> DialogStyle.MIUIX
             ThemeCoordinator.isIos27(prefs) -> DialogStyle.IOS27
             ThemeCoordinator.isMaterialExpressive(prefs) && prefs.getBoolean("me_dialogs", true) -> DialogStyle.MONET
@@ -674,6 +809,20 @@ class ThemedDialogEngine(loader: ClassLoader, preferences: SharedPreferences) :
                         divider = if (dark) 0x1EFFFFFF.toInt() else 0x1A000000.toInt(),
                         rowBg = rowBg,
                         dimAmount = if (dark) 0.54f else 0.36f, blurRadiusDp = 12f,
+                    )
+                }
+
+                DialogStyle.SKEUOUI -> {
+                    DialogPalette(
+                        style = DialogStyle.SKEUOUI, dark = true, bottomAnchored = false,
+                        cornerDp = 13f, buttonCornerDp = 7f,
+                        dialogBg = 0xDC112247.toInt(), dialogBorder = 0xEBEBF2FA.toInt(),
+                        accent = 0xFF3A6EA5.toInt(), onAccent = 0xFFFFFFFF.toInt(),
+                        secondaryBg = 0xB8294270.toInt(), secondaryFg = 0xFFFFFFFF.toInt(),
+                        dangerBg = 0xFFB82626.toInt(),
+                        textPrimary = 0xFFFFFFFF.toInt(), textSecondary = 0xE6E4ECF7.toInt(),
+                        divider = 0x44FFFFFF.toInt(), rowBg = 0x33FFFFFF.toInt(),
+                        dimAmount = 0.48f, blurRadiusDp = 6f,
                     )
                 }
 

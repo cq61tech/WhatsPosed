@@ -104,6 +104,20 @@ class FloatingBarPrefs(ctx: Context) {
                 iconUnselected.value = 0
             }
 
+            "skeuoui" -> {
+                radius.value = 0
+                bottomMargin.value = 0
+                sideMargin.value = 0
+                padV.value = 6
+                padH.value = 4
+                indicator.value = "skeuoui"
+                glass.value = false
+                shadow.value = true
+                indicatorColor.value = 0
+                iconSelected.value = 0
+                iconUnselected.value = 0
+            }
+
             "liquid" -> {
                 radius.value = 34
                 bottomMargin.value = 18

@@ -63,6 +63,7 @@ class ThemesPrefs(ctx: Context) {
         val saved = sp.getString("active_ui_theme", null)
         when {
             !saved.isNullOrBlank() -> saved
+            sp.getBoolean("skeuoui_enabled", false) -> "skeuoui"
             sp.getBoolean("miuix_enabled", false) -> "miuix"
             sp.getBoolean("ios27_enabled", false) -> "ios27"
             sp.getBoolean("me_enabled", false) -> "material_expressive"
@@ -91,11 +92,40 @@ class ThemesPrefs(ctx: Context) {
     val miuixSquircleUi = BoolState(sp, "miuix_squircle_ui", true)
     val miuixBubbles = BoolState(sp, "miuix_bubbles", true)
 
+    val skeuoWallpaperEnabled = BoolState(sp, "skeuoui_wallpaper_enabled", true)
+    val skeuoWallpaperId = TextState(sp, "skeuoui_wallpaper_id", "wp1")
+    val skeuoWallpaperDim = IntState(sp, "skeuoui_wallpaper_dim", 26)
+    val skeuoDockMaterial = TextState(sp, "skeuoui_dock_material", "glass")
+    val skeuoDialogs = BoolState(sp, "skeuoui_dialogs", true)
+    val skeuoTactileUi = BoolState(sp, "skeuoui_tactile_ui", true)
+    val skeuoBubbles = BoolState(sp, "skeuoui_bubbles", true)
+
     fun selectTheme(themeId: String) {
         activeTheme.value = themeId
         val editor = sp.edit()
         when (themeId) {
+            "skeuoui" -> {
+                editor.putBoolean("skeuoui_enabled", true)
+                editor.putBoolean("miuix_enabled", false)
+                editor.putBoolean("ios27_enabled", false)
+                editor.putBoolean("me_enabled", false)
+                editor.putBoolean("liquid_glass_chat", false)
+                editor.putBoolean("floating_bottom_bar", true)
+                editor.putString("fbb_preset", "skeuoui")
+                editor.putInt("floating_bottom_bar_radius", 0)
+                editor.putInt("fbb_bottom_margin", 0)
+                editor.putInt("fbb_side_margin", 0)
+                editor.putInt("fbb_pad_v", 6)
+                editor.putInt("fbb_pad_h", 4)
+                editor.putString("fbb_indicator", "skeuoui")
+                editor.putBoolean("fbb_glass", false)
+                editor.putBoolean("fbb_shadow", true)
+                editor.putInt("fbb_indicator_color", 0)
+                editor.putInt("fbb_icon_selected", 0)
+                editor.putInt("fbb_icon_unselected", 0)
+            }
             "miuix" -> {
+                editor.putBoolean("skeuoui_enabled", false)
                 editor.putBoolean("miuix_enabled", true)
                 editor.putBoolean("ios27_enabled", false)
                 editor.putBoolean("me_enabled", false)
@@ -116,6 +146,7 @@ class ThemesPrefs(ctx: Context) {
                 editor.putInt("fbb_icon_unselected", 0)
             }
             "material_expressive" -> {
+                editor.putBoolean("skeuoui_enabled", false)
                 editor.putBoolean("miuix_enabled", false)
                 editor.putBoolean("me_enabled", true)
                 editor.putBoolean("ios27_enabled", false)
@@ -136,6 +167,7 @@ class ThemesPrefs(ctx: Context) {
                 editor.putInt("fbb_icon_unselected", 0)
             }
             "ios27" -> {
+                editor.putBoolean("skeuoui_enabled", false)
                 editor.putBoolean("miuix_enabled", false)
                 editor.putBoolean("me_enabled", false)
                 editor.putBoolean("ios27_enabled", true)
@@ -158,6 +190,7 @@ class ThemesPrefs(ctx: Context) {
                 editor.putInt("fbb_icon_unselected", 0)
             }
             else -> {
+                editor.putBoolean("skeuoui_enabled", false)
                 editor.putBoolean("miuix_enabled", false)
                 editor.putBoolean("me_enabled", false)
                 editor.putBoolean("ios27_enabled", false)
@@ -223,6 +256,24 @@ fun ThemesScreen(prefs: ThemesPrefs, onBack: () -> Unit) {
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // SkeuoUI (iOS 6 Classic) Theme Card
+            ThemePackCard(
+                title = stringResource(R.string.theme_skeuoui_title),
+                badge = "NEW",
+                description = stringResource(R.string.theme_skeuoui_desc),
+                selected = current == "skeuoui",
+                onSelect = { prefs.selectTheme("skeuoui") },
+                preview = { SkeuoUiMiniPreview(prefs.skeuoDockMaterial.value == "metal") },
+                footer = {
+                    if (current == "skeuoui") {
+                        Spacer(Modifier.height(10.dp))
+                        SkeuoUiOptionsPanel(prefs) {
+                            onOpenFloatingBar()
+                        }
+                    }
+                },
+            )
+
             // 0) MIUIx (MIUI 12-14) Theme Card
             ThemePackCard(
                 title = stringResource(R.string.theme_miuix_title),
@@ -662,6 +713,212 @@ private fun ThemeToggleRow(
             modifier = Modifier.weight(1f)
         )
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun SkeuoUiMiniPreview(metalDock: Boolean) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(118.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF4F7291), Color(0xFF2C4A66), Color(0xFF1A2F44))
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF9EB0C7), Color(0xFF6B84A6), Color(0xFF536C8E))
+                        )
+                    )
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = "WhatsApp",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xDC112247),
+                border = BorderStroke(1.5.dp, Color(0xEBEBF2FA)),
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("iOS 6 Alert", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    Surface(shape = RoundedCornerShape(5.dp), color = Color(0xCC6282B0), border = BorderStroke(1.dp, Color(0x99D8E4F5))) {
+                        Text("OK", style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            if (metalDock) listOf(Color(0xFFD4D8DE), Color(0xFF9EA5AE), Color(0xFF606872))
+                            else listOf(Color(0xCCF2F6FA), Color(0xB8B8C2CE), Color(0xEE66707C))
+                        )
+                    )
+                    .padding(horizontal = 18.dp, vertical = 5.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(4) { idx ->
+                        Box(
+                            Modifier
+                                .size(14.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (idx == 0) Color(0xFF4CD964) else Color.White.copy(alpha = 0.85f))
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkeuoUiOptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    val wpItems = listOf("none", "wp1", "wp2", "wp3", "wp4")
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = cs.surface.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(stringResource(R.string.theme_skeuoui_options_header), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = cs.primary)
+            Text(stringResource(R.string.skeuoui_wallpaper_picker), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                wpItems.forEach { wpId ->
+                    val selected = if (wpId == "none") {
+                        !prefs.skeuoWallpaperEnabled.value || prefs.skeuoWallpaperId.value == "none"
+                    } else {
+                        prefs.skeuoWallpaperEnabled.value && prefs.skeuoWallpaperId.value == wpId
+                    }
+                    val bmp = androidx.compose.runtime.remember(wpId) {
+                        if (wpId == "none") null else runCatching {
+                            ctx.assets.open("skeuoui_wallpapers/$wpId.jpg").use { android.graphics.BitmapFactory.decodeStream(it) }
+                        }.getOrNull()
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) cs.primary else cs.outlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .androidx.compose.foundation.clickable {
+                                if (wpId == "none") {
+                                    prefs.skeuoWallpaperEnabled.value = false
+                                    prefs.skeuoWallpaperId.value = "none"
+                                } else {
+                                    prefs.skeuoWallpaperEnabled.value = true
+                                    prefs.skeuoWallpaperId.value = wpId
+                                }
+                            }
+                    ) {
+                        if (bmp != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = androidx.compose.ui.graphics.asImageBitmap(bmp),
+                                contentDescription = wpId,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(Modifier.fillMaxSize().background(Color(0xFF4A5058)), contentAlignment = Alignment.Center) {
+                                Text(stringResource(R.string.skeuoui_wallpaper_off), style = MaterialTheme.typography.labelSmall, color = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (prefs.skeuoWallpaperEnabled.value && prefs.skeuoWallpaperId.value != "none") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(stringResource(R.string.skeuoui_wallpaper_dim), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    Text("${prefs.skeuoWallpaperDim.value}%", style = MaterialTheme.typography.labelSmall, color = cs.primary)
+                }
+                androidx.compose.material3.Slider(
+                    value = prefs.skeuoWallpaperDim.value.toFloat(),
+                    onValueChange = { prefs.skeuoWallpaperDim.value = it.toInt() },
+                    valueRange = 8f..75f,
+                )
+            }
+
+            Text(stringResource(R.string.skeuoui_dock_material), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("glass" to R.string.skeuoui_dock_glass, "metal" to R.string.skeuoui_dock_metal).forEach { (id, lbl) ->
+                    val sel = prefs.skeuoDockMaterial.value == id
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (sel) cs.primaryContainer else cs.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, if (sel) cs.primary else cs.outlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .androidx.compose.foundation.clickable { prefs.skeuoDockMaterial.value = id }
+                    ) {
+                        Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                            Text(stringResource(lbl), style = MaterialTheme.typography.labelMedium, color = if (sel) cs.onPrimaryContainer else cs.onSurface)
+                        }
+                    }
+                }
+            }
+
+            listOf(
+                Triple(R.string.skeuoui_opt_dialogs, prefs.skeuoDialogs.value) { v: Boolean -> prefs.skeuoDialogs.value = v },
+                Triple(R.string.skeuoui_opt_tactile, prefs.skeuoTactileUi.value) { v: Boolean -> prefs.skeuoTactileUi.value = v },
+                Triple(R.string.skeuoui_opt_bubbles, prefs.skeuoBubbles.value) { v: Boolean -> prefs.skeuoBubbles.value = v },
+            ).forEach { (resId, checked, onChange) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(stringResource(resId), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
+                }
+            }
+
+            androidx.compose.material3.OutlinedButton(
+                onClick = onOpenFloatingBar,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.skeuoui_tweak_floating_bar))
+            }
+        }
     }
 }
 

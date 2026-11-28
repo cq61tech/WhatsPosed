@@ -200,8 +200,8 @@ class CustomThemeV2(loader: ClassLoader, preferences: SharedPreferences) :
                 properties?.getProperty("change_colors") == "true"
 
     private fun loadAndApplyColorsWallpaper() {
-        val isMiuix = ThemeCoordinator.isMiuix(xprefs)
-        val miuixWallpaper = ThemeCoordinator.isMiuixWallpaperActive(xprefs)
+        val isMiuix = ThemeCoordinator.isMiuix(xprefs) || ThemeCoordinator.isSkeuoUi(xprefs)
+        val miuixWallpaper = ThemeCoordinator.isMiuixWallpaperActive(xprefs) || ThemeCoordinator.isSkeuoUiWallpaperActive(xprefs)
         if (miuixWallpaper) {
             wallAlpha = HashMap(IColors.colors).also { replaceTransparency(it, 0.0f) }
             navAlpha = HashMap(IColors.colors).also { replaceTransparency(it, 0.0f) }
@@ -232,8 +232,8 @@ class CustomThemeV2(loader: ClassLoader, preferences: SharedPreferences) :
 
     @Throws(Exception::class)
     private fun hookWallpaper() {
-        val isMiuix = ThemeCoordinator.isMiuix(xprefs)
-        val miuixWallpaper = ThemeCoordinator.isMiuixWallpaperActive(xprefs)
+        val isMiuix = ThemeCoordinator.isMiuix(xprefs) || ThemeCoordinator.isSkeuoUi(xprefs)
+        val miuixWallpaper = ThemeCoordinator.isMiuixWallpaperActive(xprefs) || ThemeCoordinator.isSkeuoUiWallpaperActive(xprefs)
         val legacyWallpaper = !isMiuix && xprefs.getBoolean("wallpaper", false)
         if (!miuixWallpaper && !legacyWallpaper) return
 
@@ -397,9 +397,10 @@ class CustomThemeV2(loader: ClassLoader, preferences: SharedPreferences) :
         var backgroundColorInt = xprefs.getInt("background_color", 0)
         val isIos27Theme = ThemeCoordinator.isIos27(xprefs)
         val isMiuixTheme = ThemeCoordinator.isMiuix(xprefs)
-        val changeColorEnabled = isIos27Theme || isMiuixTheme || xprefs.getBoolean("changecolor", false)
+        val isSkeuoTheme = ThemeCoordinator.isSkeuoUi(xprefs)
+        val changeColorEnabled = isIos27Theme || isMiuixTheme || isSkeuoTheme || xprefs.getBoolean("changecolor", false)
         val changeColorMode = xprefs.getString("changecolor_mode", "manual")
-        val useMonetColors = !isIos27Theme && !isMiuixTheme && changeColorEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val useMonetColors = !isIos27Theme && !isMiuixTheme && !isSkeuoTheme && changeColorEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             && changeColorMode == "monet"
 
         if (isIos27Theme) {
@@ -412,6 +413,11 @@ class CustomThemeV2(loader: ClassLoader, preferences: SharedPreferences) :
             } else {
                 0xFFFFFFFF.toInt()
             }
+        } else if (isSkeuoTheme) {
+            val dark = DesignUtils.isNightMode()
+            primaryColorInt = if (dark) 0xFF4A90E2.toInt() else 0xFF2E6DA4.toInt()
+            textColorInt = if (dark) 0xFFF2F5F9.toInt() else 0xFF1A1E24.toInt()
+            backgroundColorInt = if (dark) 0xFF1A1D22.toInt() else 0xFFD6DBE2.toInt()
         } else if (isMiuixTheme) {
             val dark = DesignUtils.isNightMode()
             val greenAccent = xprefs.getString("miuix_accent_mode", "blue") == "green"
@@ -609,8 +615,9 @@ class CustomThemeV2(loader: ClassLoader, preferences: SharedPreferences) :
             replaceColors(toolbar, toolbarAlpha)
         }
 
-        val wpId = xprefs.getString("miuix_wallpaper_id", "wp1") ?: "wp1"
-        val dimPct = xprefs.getInt("miuix_wallpaper_dim", 38).coerceIn(10, 82)
+        val isSkeuo = ThemeCoordinator.isSkeuoUi(xprefs)
+        val wpId = if (isSkeuo) (xprefs.getString("skeuoui_wallpaper_id", "wp1") ?: "wp1") else (xprefs.getString("miuix_wallpaper_id", "wp1") ?: "wp1")
+        val dimPct = (if (isSkeuo) xprefs.getInt("skeuoui_wallpaper_dim", 26) else xprefs.getInt("miuix_wallpaper_dim", 38)).coerceIn(8, 82)
         val dark = DesignUtils.isNightMode()
 
         val container = FrameLayout(rootView.context).apply {
@@ -623,7 +630,8 @@ class CustomThemeV2(loader: ClassLoader, preferences: SharedPreferences) :
         }
 
         val bitmap = runCatching {
-            FeatureLoader.moduleContext.assets.open("miuix_wallpapers/$wpId.jpg").use { stream ->
+            val folder = if (isSkeuo) "skeuoui_wallpapers" else "miuix_wallpapers"
+            FeatureLoader.moduleContext.assets.open("$folder/$wpId.jpg").use { stream ->
                 BitmapFactory.decodeStream(stream)
             }
         }.getOrNull()

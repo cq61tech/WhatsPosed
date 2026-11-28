@@ -89,6 +89,8 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val liquid: Boolean,
         val materialPill: Boolean,
         val miuix: Boolean,
+        val skeuoDock: Boolean,
+        val skeuoMetal: Boolean,
         val glassAlpha: Int,
         val shadow: Boolean,
         val hideOnScroll: Boolean,
@@ -99,7 +101,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             for (v in intArrayOf(
                 iconSizeDp, if (ovalIndicator) 1 else 0, indicatorColor, selectedColor,
                 unselectedColor, if (hideLabels) 1 else 0, textSizeSp, labelGapDp,
-                if (liquid) 1 else 0, if (materialPill) 1 else 0, if (miuix) 1 else 0,
+                if (liquid) 1 else 0, if (materialPill) 1 else 0, if (miuix) 1 else 0, if (skeuoDock) 1 else 0, if (skeuoMetal) 1 else 0,
             )) h = 31 * h + v
             return h
         }
@@ -126,6 +128,8 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val isLiquid = preset == "liquid"
         val isMaterialPill = preset == "material_pill"
         val isMiuix = preset == "miuix"
+        val isSkeuo = preset == "skeuoui"
+        val skeuoMetal = xprefs.getString("skeuoui_dock_material", "glass") == "metal"
         return Style(
             radiusDp = xprefs.getInt("floating_bottom_bar_radius", CORNER_RADIUS_DP),
             bottomMarginDp = xprefs.getInt("fbb_bottom_margin", 16),
@@ -133,17 +137,19 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             padVDp = xprefs.getInt("fbb_pad_v", 0),
             padHDp = xprefs.getInt("fbb_pad_h", 0),
             iconSizeDp = xprefs.getInt("fbb_icon_size", 0),
-            ovalIndicator = isLiquid || (!isMaterialPill && !isMiuix && xprefs.getString("fbb_indicator", "default") == "oval"),
+            ovalIndicator = isLiquid || (!isMaterialPill && !isMiuix && !isSkeuo && xprefs.getString("fbb_indicator", "default") == "oval"),
             indicatorColor = xprefs.getInt("fbb_indicator_color", 0),
             selectedColor = xprefs.getInt("fbb_icon_selected", 0),
             unselectedColor = xprefs.getInt("fbb_icon_unselected", 0),
             hideLabels = xprefs.getBoolean("fbb_hide_labels", false),
             textSizeSp = xprefs.getInt("fbb_text_size", 0),
             labelGapDp = xprefs.getInt("fbb_label_gap", 0),
-            glass = isLiquid || isMiuix || (!isMaterialPill && xprefs.getBoolean("fbb_glass", false)),
+            glass = isLiquid || isMiuix || (!isMaterialPill && !isSkeuo && xprefs.getBoolean("fbb_glass", false)),
             liquid = isLiquid,
             materialPill = isMaterialPill,
             miuix = isMiuix,
+            skeuoDock = isSkeuo,
+            skeuoMetal = skeuoMetal,
             glassAlpha = xprefs.getInt("fbb_glass_alpha", if (isLiquid) 22 else if (isMiuix) 28 else 35),
             shadow = xprefs.getBoolean("fbb_shadow", true),
             hideOnScroll = xprefs.getBoolean("fbb_hide_scroll", false),
@@ -334,7 +340,14 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val light = isLightColor(barColor)
         val radius = Utils.dipToPixels(style.radiusDp.toFloat()).toFloat()
 
-        if (style.materialPill) {
+        if (style.skeuoDock) {
+            bar.clipChildren = false
+            bar.clipToPadding = false
+            bar.background = SkeuoDockDrawable(
+                metal = style.skeuoMetal,
+                density = bar.resources.displayMetrics.density,
+            )
+        } else if (style.materialPill) {
             val mp = resolveMaterialPillPalette(bar.context, light, style)
             val pillRadius = max(radius, Utils.dipToPixels(36f).toFloat())
             bar.background = GradientDrawable().apply {
@@ -625,6 +638,9 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         if (mp != null) {
             callApi(bar, "setItemActiveIndicatorEnabled", Boolean::class.javaPrimitiveType!!, false)
             applyMaterialPillTabs(bar, mp)
+        } else if (style.skeuoDock) {
+            callApi(bar, "setItemActiveIndicatorEnabled", Boolean::class.javaPrimitiveType!!, false)
+            applySkeuoDockTabs(bar)
         } else if (style.miuix) {
             callApi(bar, "setItemActiveIndicatorEnabled", Boolean::class.javaPrimitiveType!!, false)
             applyMiuixPillTabs(bar, light, style)
@@ -688,6 +704,156 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         return work
     }
 
+    private fun applySkeuoDockTabs(bar: ViewGroup) {
+        val menuGroup = if (bar.childCount == 1 && bar.getChildAt(0) is ViewGroup) {
+            bar.getChildAt(0) as ViewGroup
+        } else {
+            bar
+        }
+        menuGroup.clipChildren = false
+        menuGroup.clipToPadding = false
+        val liftPx = -Utils.dipToPixels(2.5f).toFloat()
+        val selTint = 0xFFFFFFFF.toInt()
+        val unselTint = 0xD8DCE4EE.toInt()
+        val csl = tintList(selTint, unselTint)
+        for (i in 0 until menuGroup.childCount) {
+            val child = menuGroup.getChildAt(i) as? ViewGroup ?: continue
+            child.clipChildren = false
+            child.clipToPadding = false
+            val selBg = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x55FFFFFF.toInt(), 0x18FFFFFF.toInt()),
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = Utils.dipToPixels(10f).toFloat()
+                setStroke(Utils.dipToPixels(1f).coerceAtLeast(1), 0x66FFFFFF.toInt())
+            }
+            child.background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_selected), selBg)
+                addState(intArrayOf(android.R.attr.state_checked), selBg)
+                addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
+            }
+            walk(child) { v ->
+                when (v) {
+                    is ImageView -> {
+                        v.imageTintList = csl
+                        v.translationY = liftPx
+                    }
+                    is TextView -> {
+                        v.setTextColor(csl)
+                        v.setShadowLayer(2f, 0f, 1.5f, 0xCC000000.toInt())
+                    }
+                }
+            }
+        }
+    }
+
+    private class SkeuoDockDrawable(
+        private val metal: Boolean,
+        private val density: Float,
+    ) : android.graphics.drawable.Drawable() {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val path = android.graphics.Path()
+        private val lipRect = android.graphics.RectF()
+        private val dotPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x5A1C2026.toInt()
+            style = android.graphics.Paint.Style.FILL
+        }
+
+        override fun draw(canvas: android.graphics.Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            val w = b.width().toFloat()
+            val h = b.height().toFloat()
+            val lipH = 6.5f * density
+            val shelfTop = b.top + h * 0.24f
+            val shelfBottom = b.bottom - lipH
+            val insetX = 16f * density
+
+            // 1. Trapezoidal 3D perspective shelf surface
+            path.reset()
+            path.moveTo(b.left + insetX, shelfTop)
+            path.lineTo(b.right - insetX, shelfTop)
+            path.lineTo(b.right.toFloat(), shelfBottom)
+            path.lineTo(b.left.toFloat(), shelfBottom)
+            path.close()
+
+            paint.style = android.graphics.Paint.Style.FILL
+            if (metal) {
+                paint.shader = android.graphics.LinearGradient(
+                    0f, shelfTop, 0f, shelfBottom,
+                    intArrayOf(0xE8D4D8DE.toInt(), 0xE8AEB4BC.toInt(), 0xF08B929B.toInt()),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
+            } else {
+                paint.shader = android.graphics.LinearGradient(
+                    0f, shelfTop, 0f, shelfBottom,
+                    intArrayOf(0xCCF2F6FA.toInt(), 0xB8B8C2CE.toInt(), 0xCC7B8594.toInt()),
+                    floatArrayOf(0f, 0.52f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawPath(path, paint)
+
+            // 2. Diagonal glass sheen or perforated metal grid clipped to shelf
+            val save = canvas.save()
+            canvas.clipPath(path)
+            if (metal) {
+                val step = 5.5f * density
+                val r = 1.15f * density
+                var y = shelfTop + step * 0.6f
+                while (y < shelfBottom - 1f) {
+                    var x = b.left + step * 0.5f
+                    while (x < b.right) {
+                        canvas.drawCircle(x, y, r, dotPaint)
+                        x += step
+                    }
+                    y += step * 0.72f
+                }
+            } else {
+                paint.shader = android.graphics.LinearGradient(
+                    b.left + w * 0.12f, shelfTop, b.left + w * 0.62f, shelfBottom,
+                    intArrayOf(0x00FFFFFF, 0x52FFFFFF.toInt(), 0x00FFFFFF),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
+                canvas.drawPath(path, paint)
+            }
+            canvas.restoreToCount(save)
+
+            // 3. Crisp 1dp top glass specular edge
+            paint.shader = null
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = 1.2f * density
+            paint.color = 0xCCFFFFFF.toInt()
+            canvas.drawLine(b.left + insetX, shelfTop, b.right - insetX, shelfTop, paint)
+
+            // 4. 3D Front thickness lip (brushed aluminum vertical edge)
+            lipRect.set(b.left.toFloat(), shelfBottom, b.right.toFloat(), b.bottom.toFloat())
+            paint.style = android.graphics.Paint.Style.FILL
+            paint.shader = android.graphics.LinearGradient(
+                0f, lipRect.top, 0f, lipRect.bottom,
+                intArrayOf(0xFFE6EBF0.toInt(), 0xFF9EA6B0.toInt(), 0xFF565E68.toInt()),
+                floatArrayOf(0f, 0.45f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(lipRect, paint)
+
+            // 5. Crisp lip highlight & bottom contact shadow
+            paint.shader = null
+            paint.strokeWidth = 1f * density
+            paint.color = 0xD8FFFFFF.toInt()
+            canvas.drawLine(lipRect.left, lipRect.top, lipRect.right, lipRect.top, paint)
+            paint.color = 0xAA000000.toInt()
+            canvas.drawLine(lipRect.left, lipRect.bottom - 0.5f * density, lipRect.right, lipRect.bottom - 0.5f * density, paint)
+        }
+
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
     private fun applyMiuixPillTabs(bar: ViewGroup, light: Boolean, style: Style) {
         val menuGroup = if (bar.childCount == 1 && bar.getChildAt(0) is ViewGroup) {
             bar.getChildAt(0) as ViewGroup
@@ -725,7 +891,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
     }
 
     private fun styleIndicator(view: View, style: Style, light: Boolean) {
-        if (style.materialPill || style.miuix) {
+        if (style.materialPill || style.miuix || style.skeuoDock) {
             view.background = null
             view.alpha = 0f
             return

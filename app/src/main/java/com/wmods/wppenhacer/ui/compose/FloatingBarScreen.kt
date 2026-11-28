@@ -381,6 +381,11 @@ fun FloatingBarScreen(prefs: FloatingBarPrefs, onBack: () -> Unit) {
                 stringResource(R.string.wpfb_preset_miuix),
                 stringResource(R.string.wpfb_preset_miuix_sum),
             ) { prefs.applyPreset("miuix") }
+            PresetRow(
+                prefs.preset.value == "skeuoui",
+                stringResource(R.string.wpfb_preset_skeuoui),
+                stringResource(R.string.wpfb_preset_skeuoui_sum),
+            ) { prefs.applyPreset("skeuoui") }
         }
 
         SectionCard(stringResource(R.string.wpfb_geometry)) {
