@@ -538,7 +538,21 @@ class ChatFloatingTools(loader: ClassLoader, preferences: SharedPreferences) :
             2 -> dp(activity, 214f)
             else -> dp(activity, 276f)
         }
-        val expandedH = dp(activity, 54f + rows * 94f)
+        bubble.findViewWithTag<View>(PANEL_TAG)?.let { bubble.removeView(it) }
+        val panelContent = buildPanelContent(activity, tools, cols, palette).apply {
+            tag = PANEL_TAG
+            alpha = 0f
+            scaleX = 0.84f
+            scaleY = 0.84f
+        }
+        panelContent.measure(
+            View.MeasureSpec.makeMeasureSpec(expandedW, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val minExpandedH = dp(activity, 64f + rows * 108f)
+        val measuredH = panelContent.measuredHeight + dp(activity, 8f)
+        val maxAllowedH = (root.height - dp(activity, 24f)).coerceAtLeast(minExpandedH)
+        val expandedH = maxOf(minExpandedH, measuredH).coerceAtMost(maxAllowedH)
 
         val edge = dpf(activity, 14f)
         val minY = dpf(activity, 68f)
@@ -572,13 +586,6 @@ class ChatFloatingTools(loader: ClassLoader, preferences: SharedPreferences) :
         )
         scrim.animate().alpha(1f).setDuration(220L).start()
 
-        bubble.findViewWithTag<View>(PANEL_TAG)?.let { bubble.removeView(it) }
-        val panelContent = buildPanelContent(activity, tools, cols, palette).apply {
-            tag = PANEL_TAG
-            alpha = 0f
-            scaleX = 0.84f
-            scaleY = 0.84f
-        }
         bubble.addView(
             panelContent,
             FrameLayout.LayoutParams(expandedW, expandedH, Gravity.CENTER)
