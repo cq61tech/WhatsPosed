@@ -28,8 +28,8 @@ object RootDiagnostics {
     )
 
     private val WAENHANCER_PACKAGES = listOf(
-        "com.cq61tech.whatsposed",
-        "com.cq61tech.whatsposed.w4b"
+        "io.github.cq61tech.whatsposed",
+        "io.github.cq61tech.whatsposed.w4b"
     )
 
     enum class LogType { INFO, SUCCESS, WARNING, ERROR }

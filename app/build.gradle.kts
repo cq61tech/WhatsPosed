@@ -37,12 +37,12 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.cq61tech.whatsposed"
+        applicationId = "io.github.cq61tech.whatsposed"
         minSdk = 28
         //noinspection OldTargetApi
         targetSdk = 34
-        versionCode = 27
-        versionName = "0.7.6 ($gitHash)"
+        versionCode = 28
+        versionName = "0.7.7 ($gitHash)"
         multiDexEnabled = true
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

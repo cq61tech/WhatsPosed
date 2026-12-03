@@ -153,7 +153,7 @@ class App : ModuleApplication() {
         @Suppress("SimplifyBooleanWithConstants", "KotlinConstantConditions")
         @JvmStatic
         val isOriginalPackage: Boolean
-            get() = BuildConfig.APPLICATION_ID == "com.cq61tech.whatsposed"
+            get() = BuildConfig.APPLICATION_ID == "io.github.cq61tech.whatsposed"
 
 
     }
