@@ -1,0 +1,215 @@
+name: Sync to LSPosed Repo
+
+on:
+  release:
+    types: [published, edited]
+  push:
+    branches: [master]
+    paths:
+      - 'README.md'
+      - 'LICENSE'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Senkronlanacak tag (bos birakirsan sadece Latest surumu tasir)'
+        type: string
+        required: false
+        default: ''
+      sync_readme:
+        description: 'README.md ve LICENSE dosyalarini da senkronla'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  SRC_REPO: cq61tech/WhatsPosed
+  DST_REPO: Xposed-Modules-Repo/io.github.cq61tech.whatsposed
+  EXPECTED_PKG: io.github.cq61tech.whatsposed
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check secret token
+        env:
+          DST_TOKEN: ${{ secrets.LSPOSED_SYNC_TOKEN }}
+        run: |
+          if [ -z "$DST_TOKEN" ]; then
+            echo "HATA: LSPOSED_SYNC_TOKEN secret tanimli degil!"
+            exit 1
+          fi
+
+      - name: Checkout source repo
+        uses: actions/checkout@v4
+
+      - name: Sync README.md and LICENSE
+        if: github.event_name == 'push' || github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.sync_readme == true)
+        env:
+          DST_TOKEN: ${{ secrets.LSPOSED_SYNC_TOKEN }}
+        run: |
+          rm -rf /tmp/lsposed-repo
+          git clone "https://x-access-token:${DST_TOKEN}@github.com/${DST_REPO}.git" /tmp/lsposed-repo
+
+          python3 - << 'PYEOF'
+          import pathlib, re
+
+          src_readme = pathlib.Path("README.md").read_text(encoding="utf-8")
+          base = "https://raw.githubusercontent.com/cq61tech/WhatsPosed/master/"
+
+          def fix(url: str) -> str:
+              if re.match(r'^(https?://|#|mailto:|data:)', url):
+                  return url
+              return base + url.lstrip("./")
+
+          out = re.sub(r'(!\[[^\]]*\]\()([^)\s]+)(\))', lambda m: m.group(1) + fix(m.group(2)) + m.group(3), src_readme)
+          out = re.sub(r'(<img\b[^>]*\bsrc=["\'])([^"\']+)(["\'])', lambda m: m.group(1) + fix(m.group(2)) + m.group(3), out)
+          pathlib.Path("/tmp/lsposed-repo/README.md").write_text(out, encoding="utf-8")
+          PYEOF
+
+          if [ -f LICENSE ]; then
+            cp LICENSE /tmp/lsposed-repo/LICENSE
+          fi
+
+          cd /tmp/lsposed-repo
+          git config user.name "cq61tech"
+          git config user.email "cq61tech@users.noreply.github.com"
+          git add README.md LICENSE
+          if ! git diff --cached --quiet; then
+            git commit -m "docs: sync README and LICENSE from ${SRC_REPO}"
+            git push origin main
+          else
+            echo "README ve LICENSE zaten guncel."
+          fi
+
+      - name: Sync latest/target release and APK
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+        env:
+          SRC_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DST_TOKEN: ${{ secrets.LSPOSED_SYNC_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          AAPT2_BIN=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$AAPT2_BIN" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq aapt
+          fi
+          export AAPT2_BIN
+
+          python3 - << 'PYEOF'
+          import json, os, pathlib, subprocess, sys, tempfile, urllib.request
+
+          src_repo = os.environ["SRC_REPO"]
+          dst_repo = os.environ["DST_REPO"]
+          expected_pkg = os.environ["EXPECTED_PKG"]
+          src_token = os.environ["SRC_TOKEN"]
+          dst_token = os.environ["DST_TOKEN"]
+          event_name = os.environ["EVENT_NAME"]
+          target_tag = (os.environ.get("EVENT_TAG") if event_name == "release" else os.environ.get("INPUT_TAG", "")).strip()
+          aapt2 = os.environ.get("AAPT2_BIN", "")
+
+          def api_get(url, token):
+              req = urllib.request.Request(url, headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "User-Agent": "WhatsPosed-LSPosed-Sync",
+              })
+              with urllib.request.urlopen(req) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          def get_pkg_name(apk_path: pathlib.Path) -> str:
+              try:
+                  if aapt2:
+                      out = subprocess.check_output([aapt2, "dump", "packagename", str(apk_path)], text=True).strip()
+                      return out.splitlines()[0].strip() if out else ""
+                  out = subprocess.check_output(["aapt", "dump", "badging", str(apk_path)], text=True)
+                  for line in out.splitlines():
+                      if line.startswith("package:"):
+                          for part in line.split():
+                              if part.startswith("name='") and part.endswith("'"):
+                                  return part[6:-1]
+              except subprocess.CalledProcessError as exc:
+                  print(f"UYARI: {apk_path.name} okunamadi: {exc}")
+              return ""
+
+          if target_tag:
+              rel = api_get(f"https://api.github.com/repos/{src_repo}/releases/tags/{target_tag}", src_token)
+          else:
+              rel = api_get(f"https://api.github.com/repos/{src_repo}/releases/latest", src_token)
+
+          if rel.get("draft"):
+              print("Taslak (draft) surum atlandi.")
+              sys.exit(0)
+
+          tag = rel["tag_name"]
+          title = rel.get("name") or tag
+          body = rel.get("body") or ""
+          is_pre = bool(rel.get("prerelease"))
+          apk_assets = [a for a in rel.get("assets", []) if a["name"].lower().endswith(".apk")]
+
+          if not apk_assets:
+              print(f"HATA: {tag} surumunde APK asset yok.")
+              sys.exit(1)
+
+          gh_env = {**os.environ, "GH_TOKEN": dst_token}
+
+          with tempfile.TemporaryDirectory() as tmpdir:
+              tmp = pathlib.Path(tmpdir)
+              valid_apks = []
+              skipped_pkgs = []
+
+              for asset in apk_assets:
+                  apk_path = tmp / asset["name"]
+                  req = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": "WhatsPosed-LSPosed-Sync"})
+                  with urllib.request.urlopen(req) as r_in, open(apk_path, "wb") as f_out:
+                      f_out.write(r_in.read())
+
+                  pkg = get_pkg_name(apk_path)
+                  if pkg == expected_pkg:
+                      valid_apks.append(str(apk_path))
+                  else:
+                      skipped_pkgs.append(f"{asset['name']}={pkg or 'bilinmiyor'}")
+
+              if not valid_apks:
+                  print(f"ATLANDI {tag}: paket adi uyumsuz ({', '.join(skipped_pkgs)})")
+                  sys.exit(1)
+
+              notes_file = tmp / "notes.md"
+              notes_file.write_text(body, encoding="utf-8")
+
+              exists = subprocess.run(
+                  ["gh", "release", "view", tag, "-R", dst_repo],
+                  env=gh_env,
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              ).returncode == 0
+
+              if exists:
+                  print(f"GUNCELLENIYOR {tag} -> {dst_repo}")
+                  subprocess.run([
+                      "gh", "release", "edit", tag,
+                      "-R", dst_repo,
+                      "--title", title,
+                      "--notes-file", str(notes_file),
+                      f"--prerelease={'true' if is_pre else 'false'}",
+                  ], env=gh_env, check=True)
+                  subprocess.run(
+                      ["gh", "release", "upload", tag, *valid_apks, "-R", dst_repo, "--clobber"],
+                      env=gh_env,
+                      check=True,
+                  )
+              else:
+                  print(f"OLUSTURULUYOR {tag} -> {dst_repo}")
+                  create_cmd = [
+                      "gh", "release", "create", tag, *valid_apks,
+                      "-R", dst_repo,
+                      "--target", "main",
+                      "--title", title,
+                      "--notes-file", str(notes_file),
+                  ]
+                  if is_pre:
+                      create_cmd.append("--prerelease")
+                  subprocess.run(create_cmd, env=gh_env, check=True)
+          PYEOF
