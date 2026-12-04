@@ -118,6 +118,17 @@
             app:summary="@string/show_button_to_send_blue_tick_sum"
             app:title="@string/show_button_to_send_blue_tick" />
 
+    
+        <rikka.material.preference.MaterialSwitchPreference
+            app:key="ghost_room"
+            app:summary="@string/ghost_room_sum"
+            app:title="@string/ghost_room_title" />
+
+        <rikka.material.preference.MaterialSwitchPreference
+            app:key="strip_document_exif"
+            app:summary="@string/strip_document_exif_sum"
+            app:title="@string/strip_document_exif_title" />
+
     </PreferenceCategory>
 
     <PreferenceCategory

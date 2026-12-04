@@ -82,6 +82,10 @@ import com.wmods.wppenhacer.xposed.features.privacy.LockedChatsEnhancer
 import com.wmods.wppenhacer.xposed.features.privacy.TagMessage
 import com.wmods.wppenhacer.xposed.features.privacy.TypingPrivacy
 import com.wmods.wppenhacer.xposed.features.privacy.ViewOnce
+import com.wmods.wppenhacer.xposed.features.media.StickerSaver
+import com.wmods.wppenhacer.xposed.features.others.ChatStats
+import com.wmods.wppenhacer.xposed.features.privacy.DocumentExifStripper
+import com.wmods.wppenhacer.xposed.features.privacy.GhostRoom
 import com.wmods.wppenhacer.xposed.features.providers.ContextMenuActionProvider
 import com.wmods.wppenhacer.xposed.features.providers.MenuStatusProvider
 
@@ -170,6 +174,10 @@ internal object FeatureRegistry {
         StatusExpirationTime::class.java,
         WhatsAppPlusSpoof::class.java,
         ReactionHistory::class.java,
+        ChatStats::class.java,
+        StickerSaver::class.java,
+        GhostRoom::class.java,
+        DocumentExifStripper::class.java,
         CaptureDevice::class.java,
         ContextMenuActionProvider::class.java
     )

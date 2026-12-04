@@ -38,6 +38,11 @@
             app:summary="@string/downloadvideonote_sum"
             app:title="@string/downloadvideonote" />
 
+        <rikka.material.preference.MaterialSwitchPreference
+            app:key="download_sticker"
+            app:summary="@string/download_sticker_sum"
+            app:title="@string/download_sticker_title" />
+
     </PreferenceCategory>
 
     <PreferenceCategory

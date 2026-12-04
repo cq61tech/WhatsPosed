@@ -146,6 +146,11 @@
             app:title="@string/jump_first_message" />
 
         <rikka.material.preference.MaterialSwitchPreference
+            app:key="chat_stats"
+            app:summary="@string/chat_stats_sum"
+            app:title="@string/chat_stats_title" />
+
+        <rikka.material.preference.MaterialSwitchPreference
             app:key="copy_selection_message"
             app:summary="@string/copy_selection_message_sum"
             app:title="@string/copy_selection_message_title" />

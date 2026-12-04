@@ -322,6 +322,35 @@ object WppCore {
     }
 
     @JvmStatic
+    fun sendRawMessageSilent(rawJid: String, message: String): Boolean {
+        return try {
+            val senderMethod = ReflectionUtils.findMethodUsingFilterIfExists(actionUser) { method ->
+                List::class.java.isAssignableFrom(method.returnType) &&
+                        ReflectionUtils.findIndexOfType(
+                            method.parameterTypes,
+                            String::class.java
+                        ) != -1
+            } ?: return false
+            val userJid = createUserJid(rawJid) ?: return false
+            val newObject = arrayOfNulls<Any>(senderMethod.parameterCount)
+            for (i in newObject.indices) {
+                val param = senderMethod.parameterTypes[i]
+                newObject[i] = ReflectionUtils.getDefaultValue(param)
+            }
+            val msgIdx = ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, String::class.java)
+            val listIdx = ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, List::class.java)
+            if (msgIdx == -1 || listIdx == -1) return false
+            newObject[msgIdx] = message
+            newObject[listIdx] = Collections.singletonList(userJid)
+            senderMethod.invoke(getActionUser(), *newObject)
+            true
+        } catch (e: Exception) {
+            YukiLog.log(e)
+            false
+        }
+    }
+
+    @JvmStatic
     fun sendReaction(s: String, objMessage: Any?) {
         try {
             val senderMethod = ReflectionUtils.findMethodUsingFilter(actionUser) { method ->
