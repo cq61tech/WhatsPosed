@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory
+        app:iconSpaceReserved="false"
+        app:title="@string/reaction_history">
+
+        <rikka.material.preference.MaterialSwitchPreference
+            app:defaultValue="true"
+            app:key="reaction_history_removed"
+            app:summary="@string/reaction_history_removed_sum"
+            app:title="@string/reaction_history_removed" />
+
+        <rikka.material.preference.MaterialSwitchPreference
+            app:defaultValue="true"
+            app:key="reaction_history_changed"
+            app:summary="@string/reaction_history_changed_sum"
+            app:title="@string/reaction_history_changed" />
+
+        <rikka.material.preference.MaterialSwitchPreference
+            app:defaultValue="true"
+            app:key="reaction_history_include_me"
+            app:summary="@string/reaction_history_include_me_sum"
+            app:title="@string/reaction_history_include_me" />
+
+        <rikka.material.preference.MaterialSwitchPreference
+            app:defaultValue="true"
+            app:key="reaction_history_toast"
+            app:summary="@string/reaction_history_toast_sum"
+            app:title="@string/reaction_history_toast" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

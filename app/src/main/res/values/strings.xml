@@ -820,4 +820,23 @@
     <string name="wa_plus_spoof_other">Other / Future Features</string>
     <string name="wa_plus_spoof_other_sum">Unlock additional WhatsApp Plus entitlement flags</string>
     <string name="wa_plus_spoof_credit">Inspired by RevealedSoulEven</string>
+    <string name="reaction_history">Reaction History</string>
+    <string name="reaction_history_sum_off">Keep a history of removed or changed message reactions</string>
+    <string name="reaction_history_sum_on">Active · Tap to open options</string>
+    <string name="reaction_history_removed">Track removed reactions</string>
+    <string name="reaction_history_removed_sum">Record when someone removes their reaction from a message</string>
+    <string name="reaction_history_changed">Track changed reactions</string>
+    <string name="reaction_history_changed_sum">Record when someone swaps a reaction to another emoji</string>
+    <string name="reaction_history_include_me">Include my own reactions</string>
+    <string name="reaction_history_include_me_sum">Also record when you change or remove your own reactions</string>
+    <string name="reaction_history_toast">Show instant toast</string>
+    <string name="reaction_history_toast_sum">Briefly notify when a reaction is changed or removed</string>
+    <string name="reaction_history_action">Reaction History</string>
+    <string name="reaction_history_dialog_title">Reaction History</string>
+    <string name="reaction_history_clear_message">Clear</string>
+    <string name="reaction_history_you">You</string>
+    <string name="reaction_history_entry_changed">Changed %1$s → %2$s</string>
+    <string name="reaction_history_entry_removed">Removed %1$s</string>
+    <string name="reaction_history_toast_changed">%1$s changed reaction: %2$s → %3$s</string>
+    <string name="reaction_history_toast_removed">%1$s removed reaction %2$s</string>
 </resources>

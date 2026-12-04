@@ -85,6 +85,12 @@
             app:summary="@string/show_edited_message_history_sum"
             app:title="@string/show_edited_message_history" />
 
+        <com.wmods.wppenhacer.preference.ReactionHistorySwitchPreference
+            app:defaultValue="false"
+            app:key="reaction_history"
+            app:summary="@string/reaction_history_sum_off"
+            app:title="@string/reaction_history" />
+
         <rikka.material.preference.MaterialSwitchPreference
             app:key="capture_device"
             app:summary="@string/capture_device_sum"

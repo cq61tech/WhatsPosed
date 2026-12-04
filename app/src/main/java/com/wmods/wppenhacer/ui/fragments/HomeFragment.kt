@@ -274,7 +274,7 @@ class HomeFragment : BaseFragment() {
         val dateFormat = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
         val formattedDate = dateFormat.format(Date())
         try {
-            FilePicker.fileSalve.launch("wpp_enhacer_configs_$formattedDate.json")
+            FilePicker.fileSalve.launch("WhatsPosed_configs_$formattedDate.json")
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(context, R.string.no_file_picker, Toast.LENGTH_LONG).show()
         }

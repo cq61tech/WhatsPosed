@@ -38,6 +38,7 @@ import com.wmods.wppenhacer.xposed.features.general.SeenTick
 import com.wmods.wppenhacer.xposed.features.general.ShareLimit
 import com.wmods.wppenhacer.xposed.features.general.ShowEditMessage
 import com.wmods.wppenhacer.xposed.features.general.StatusExpirationTime
+import com.wmods.wppenhacer.xposed.features.general.ReactionHistory
 import com.wmods.wppenhacer.xposed.features.general.WhatsAppPlusSpoof
 import com.wmods.wppenhacer.xposed.features.general.Tasker
 import com.wmods.wppenhacer.xposed.features.listeners.ContactItemListener
@@ -168,6 +169,7 @@ internal object FeatureRegistry {
         VideoNoteDownloader::class.java,
         StatusExpirationTime::class.java,
         WhatsAppPlusSpoof::class.java,
+        ReactionHistory::class.java,
         CaptureDevice::class.java,
         ContextMenuActionProvider::class.java
     )

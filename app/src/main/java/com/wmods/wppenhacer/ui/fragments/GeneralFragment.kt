@@ -13,7 +13,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.preference.Preference
 import androidx.preference.PreferenceManager
+import com.wmods.wppenhacer.preference.ReactionHistorySwitchPreference
 import com.wmods.wppenhacer.preference.WhatsAppPlusSwitchPreference
+import com.wmods.wppenhacer.xposed.features.general.ReactionHistory
 import com.wmods.wppenhacer.xposed.features.general.WhatsAppPlusSpoof
 import rikka.material.preference.MaterialSwitchPreference
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -188,6 +190,14 @@ class GeneralFragment : BaseFragment() {
         }
     }
 
+    class ReactionHistoryPreference : BasePreferenceFragment() {
+        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+            super.onCreatePreferences(savedInstanceState, rootKey)
+            setPreferencesFromResource(R.xml.preference_reaction_history, rootKey)
+            setDisplayHomeAsUpEnabled(true)
+        }
+    }
+
     class HomeScreenGeneralPreference : BasePreferenceFragment() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             super.onCreatePreferences(savedInstanceState, rootKey)
@@ -204,6 +214,14 @@ class GeneralFragment : BaseFragment() {
             findPreference<Preference>("restore_stickers")?.setOnPreferenceClickListener {
                 startStickerRestore()
                 true
+            }
+            findPreference<ReactionHistorySwitchPreference>(ReactionHistory.PREF_ENABLED)?.apply {
+                onOpenDetails = {
+                    parentFragmentManager.beginTransaction()
+                        .replace(R.id.frag_container, ReactionHistoryPreference())
+                        .addToBackStack("reaction_history")
+                        .commit()
+                }
             }
         }
 

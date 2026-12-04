@@ -746,4 +746,23 @@
     <string name="wa_plus_spoof_other">Diğer / Yeni Özellikler</string>
     <string name="wa_plus_spoof_other_sum">Ek veya sonradan eklenen diğer WhatsApp Plus yetkilerini aç</string>
     <string name="wa_plus_spoof_credit">RevealedSoulEven geliştiricisinden esinlendi</string>
+    <string name="reaction_history">İfade Geçmişi</string>
+    <string name="reaction_history_sum_off">Kaldırılan veya değiştirilen mesaj ifadelerinin geçmişini tut</string>
+    <string name="reaction_history_sum_on">Aktif · Seçenekleri açmak için dokun</string>
+    <string name="reaction_history_removed">Kaldırılan ifadeleri kaydet</string>
+    <string name="reaction_history_removed_sum">Birisi mesaja bıraktığı ifadeyi geri çektiğinde kaydet</string>
+    <string name="reaction_history_changed">Değiştirilen ifadeleri kaydet</string>
+    <string name="reaction_history_changed_sum">Birisi mesaja bıraktığı ifadeyi başka bir emojiyle değiştirdiğinde kaydet</string>
+    <string name="reaction_history_include_me">Kendi ifadelerimi de kaydet</string>
+    <string name="reaction_history_include_me_sum">Kendi değiştirdiğin veya kaldırdığın ifadeleri de geçmişe ekle</string>
+    <string name="reaction_history_toast">Anlık bildirim (Toast) göster</string>
+    <string name="reaction_history_toast_sum">Bir ifade değiştirildiğinde veya kaldırıldığında kısa bildirim göster</string>
+    <string name="reaction_history_action">İfade Geçmişi</string>
+    <string name="reaction_history_dialog_title">İfade Geçmişi</string>
+    <string name="reaction_history_clear_message">Temizle</string>
+    <string name="reaction_history_you">Sen</string>
+    <string name="reaction_history_entry_changed">%1$s → %2$s olarak değiştirdi</string>
+    <string name="reaction_history_entry_removed">%1$s ifadesini kaldırdı</string>
+    <string name="reaction_history_toast_changed">%1$s ifadeyi değiştirdi: %2$s → %3$s</string>
+    <string name="reaction_history_toast_removed">%1$s %2$s ifadesini kaldırdı</string>
 </resources>
