@@ -41,7 +41,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import com.highcapable.kavaref.KavaRef.Companion.resolve
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.view.animation.OvershootInterpolator
 import com.highcapable.yukihookapi.extension.kavaref.hook
+import com.highcapable.yukihookapi.extension.kavaref.hookAll
 import com.wmods.wppenhacer.xposed.core.Feature
 import com.wmods.wppenhacer.xposed.core.FeatureLoader
 import com.wmods.wppenhacer.xposed.core.ViewHookDispatcher
@@ -119,6 +123,156 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         ViewHookDispatcher.onAttachedToWindow(this) { view ->
             runCatching { onViewAttached(view, config) }
         }
+
+        if (config.glassOverlays) {
+            hookIos27ContextMenu(config)
+        }
+    }
+
+    private fun hookIos27ContextMenu(config: Config) {
+        runCatching {
+            val popupCls = Unobfuscator.loadPopupWindowMessageClass(classLoader)
+            popupCls.resolve().constructor { }.hookAll {
+                after {
+                    val popup = instance as? PopupWindow ?: return@after
+                    val contentView = popup.contentView as? ViewGroup ?: return@after
+                    val activity = WppCore.getCurrentActivity() ?: activityOf(contentView.context) ?: return@after
+                    val palette = resolvePalette(activity, config)
+
+                    // 1) Sohbet arka planina gercek Gaussian Blur + yumusak karartma uygula
+                    val convRoot = activity.findViewById<View>(android.R.id.content)
+                    val actionModeBar = activity.findViewById<View>(Utils.getID("action_mode_bar", "id"))
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && convRoot != null) {
+                        runCatching {
+                            convRoot.setRenderEffect(
+                                RenderEffect.createBlurEffect(22f, 22f, Shader.TileMode.CLAMP)
+                            )
+                        }
+                    }
+                    actionModeBar?.animate()?.alpha(0f)?.setDuration(140L)?.start()
+
+                    popup.setOnDismissListener {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && convRoot != null) {
+                            runCatching { convRoot.setRenderEffect(null) }
+                        }
+                        actionModeBar?.apply {
+                            animate().cancel()
+                            alpha = 1f
+                        }
+                    }
+
+                    // 2) Popup icerigini Liquid Glass olarak sekillendir
+                    contentView.post {
+                        runCatching {
+                            styleIos27ContextMenuContent(contentView, palette)
+                        }
+                    }
+                }
+            }
+        }.onFailure { logDebug(it) }
+    }
+
+    private fun styleIos27ContextMenuContent(root: ViewGroup, palette: IosPalette) {
+        tryApplyWindowBlur(root)
+
+        val trayId = Utils.getID("reactions_tray_layout", "id")
+        val tray = if (trayId > 0) root.findViewById<View>(trayId) else null
+        if (tray != null) {
+            // Ic ice cam cerceveleri temizle, yalnizca ana hap kapsayicisina temiz cam ver
+            if (tray is ViewGroup) {
+                for (i in 0 until tray.childCount) {
+                    val c = tray.getChildAt(i)
+                    val cTag = c.tag?.toString().orEmpty()
+                    if (!cTag.startsWith("wp_ios27_")) {
+                        c.background = null
+                    }
+                }
+            }
+            applyGlassSheet(tray, palette, 28f, topOnly = false)
+            animateIosSpringIn(tray)
+        }
+
+        // Acilir menuyu (MessageSelectionDropDownRecyclerView veya menu listesi) bul ve Liquid Glass kart yap
+        val menuCards = mutableListOf<View>()
+        findContextMenuCards(root, tray, menuCards)
+        val dangerColor = if (palette.dark) 0xFFFF453A.toInt() else 0xFFFF3B30.toInt()
+
+        for (card in menuCards) {
+            applyGlassSheet(card, palette, 22f, topOnly = false)
+            card.setPadding(
+                card.paddingLeft.coerceAtLeast(dp(card.context, 4f)),
+                card.paddingTop.coerceAtLeast(dp(card.context, 4f)),
+                card.paddingRight.coerceAtLeast(dp(card.context, 4f)),
+                card.paddingBottom.coerceAtLeast(dp(card.context, 4f))
+            )
+            if (card is ViewGroup) {
+                styleContextMenuItems(card, palette, dangerColor)
+            }
+            animateIosSpringIn(card)
+        }
+    }
+
+    private fun findContextMenuCards(node: View, tray: View?, out: MutableList<View>) {
+        if (node === tray) return
+        val tag = node.tag?.toString().orEmpty()
+        if (tag.startsWith("wp_ios27_")) return
+        val cls = node.javaClass.name
+        if (cls.contains("RecyclerView") || cls.contains("DropDown") || node is ListView) {
+            out.add(node)
+            return
+        }
+        if (node is ViewGroup) {
+            for (i in 0 until node.childCount) {
+                findContextMenuCards(node.getChildAt(i), tray, out)
+            }
+        }
+    }
+
+    private fun styleContextMenuItems(group: ViewGroup, palette: IosPalette, dangerColor: Int) {
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            when (child) {
+                is TextView -> {
+                    val txt = child.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                    val isDelete = txt == "sil" || txt == "delete" || txt.startsWith("delete ")
+                    child.setTextColor(if (isDelete) dangerColor else palette.textPrimary)
+                    resolveSfForTypeface(child.typeface)?.let { child.typeface = it }
+                }
+                is ImageView -> {
+                    // Kirmizi sil satirindaki ikonu da uyumlu renklendir
+                    val parentRow = child.parent as? ViewGroup
+                    val hasDeleteText = parentRow?.let { rowContainsDeleteText(it) } == true
+                    child.imageTintList = ColorStateList.valueOf(
+                        if (hasDeleteText) dangerColor else palette.textPrimary
+                    )
+                }
+                is ViewGroup -> styleContextMenuItems(child, palette, dangerColor)
+            }
+        }
+    }
+
+    private fun rowContainsDeleteText(row: ViewGroup): Boolean {
+        for (i in 0 until row.childCount) {
+            val c = row.getChildAt(i)
+            if (c is TextView) {
+                val t = c.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                if (t == "sil" || t == "delete" || t.startsWith("delete ")) return true
+            }
+        }
+        return false
+    }
+
+    private fun animateIosSpringIn(view: View) {
+        view.scaleX = 0.88f
+        view.scaleY = 0.88f
+        view.alpha = 0f
+        view.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(210L)
+            .setInterpolator(OvershootInterpolator(1.08f))
+            .start()
     }
 
     private fun ensureSfProFonts() {
@@ -1372,9 +1526,9 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
     private fun isGlassOverlay(view: View, entry: String): Boolean {
         if (entry in GLASS_OVERLAY_NAMES) return true
         val lower = entry.lowercase()
-        if (lower.contains("reaction_tray") ||
-            lower.contains("reactions_tray") ||
-            lower.contains("reaction_bar") ||
+        if (lower == "reaction_tray" ||
+            lower == "reactions_tray_layout" ||
+            lower == "reaction_bar" ||
             lower.contains("design_bottom_sheet") ||
             lower.contains("attach_popup") ||
             lower.contains("menu_popup")

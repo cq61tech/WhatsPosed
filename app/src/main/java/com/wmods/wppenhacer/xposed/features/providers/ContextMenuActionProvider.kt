@@ -19,6 +19,12 @@ import com.wmods.wppenhacer.xposed.core.components.FMessageWpp
 import com.wmods.wppenhacer.xposed.core.devkit.Unobfuscator
 import com.wmods.wppenhacer.xposed.utils.DesignUtils
 import com.wmods.wppenhacer.xposed.utils.ModuleContextWrapper
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.widget.HorizontalScrollView
+import android.widget.TextView
+import com.wmods.wppenhacer.xposed.features.customization.ThemeCoordinator
 import com.wmods.wppenhacer.xposed.utils.Utils
 import java.util.concurrent.CopyOnWriteArraySet
 import com.google.android.material.R as MaterialR
@@ -69,8 +75,102 @@ class ContextMenuActionProvider(
                 val fMessageObj = args.filterIsInstance(FMessageWpp.TYPE).first()
                 val fMessage = FMessageWpp(fMessageObj)
 
+                val actions = mutableListOf<ContextMenuAction>()
+                for (provider in providers) {
+                    try {
+                        provider.createAction(activity, mainPopupWindow, fMessage)?.let { actions.add(it) }
+                    } catch (e: Exception) {
+                        logDebug(e)
+                    }
+                }
+                if (actions.isEmpty()) return@after
+
                 val layout =
                     viewGroup.findViewById<LinearLayout>(Utils.getID("reactions_tray_layout", "id"))
+                        ?: return@after
+
+                val isIos27 = ThemeCoordinator.isIos27(xprefs)
+                if (isIos27) {
+                    // iOS 27: Tepki hapini bozmadan, kompakt yatay cam aksiyon seridini altina duzgun boslukla yerlestir
+                    val dp = { v: Float -> Utils.dipToPixels(v) }
+                    val parent = layout.parent as? ViewGroup
+                    val targetHost = if (parent is LinearLayout && parent.orientation == LinearLayout.VERTICAL) {
+                        parent
+                    } else {
+                        layout.orientation = LinearLayout.VERTICAL
+                        val parentItems = layout.children.toList()
+                        layout.removeAllViews()
+                        val emojiRow = LinearLayout(viewGroup.context).apply {
+                            tag = "wp_ios27_emoji_row"
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            parentItems.forEach { addView(it) }
+                        }
+                        layout.addView(emojiRow)
+                        layout
+                    }
+
+                    val row = LinearLayout(viewGroup.context).apply {
+                        tag = "wp_ios27_ctx_actions_row"
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
+                    }
+                    val dark = (activity.resources.configuration.uiMode and
+                        android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                        android.content.res.Configuration.UI_MODE_NIGHT_YES
+                    val pillFill = if (dark) 0xCC26282E.toInt() else 0xEBFFFFFF.toInt()
+                    val pillStroke = if (dark) 0x45FFFFFF else 0x26000000
+                    val pillText = if (dark) Color.WHITE else Color.BLACK
+
+                    for (action in actions) {
+                        val chip = TextView(viewGroup.context).apply {
+                            tag = "wp_ios27_ctx_chip"
+                            text = action.title
+                            setTextColor(pillText)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            gravity = Gravity.CENTER
+                            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+                            background = GradientDrawable().apply {
+                                shape = GradientDrawable.RECTANGLE
+                                cornerRadius = dp(18f).toFloat()
+                                setColor(pillFill)
+                                setStroke(dp(1f).coerceAtLeast(1), pillStroke)
+                            }
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                marginEnd = dp(6f)
+                            }
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener {
+                                if (action.autoDismiss) {
+                                    runCatching { mainPopupWindow.dismiss() }
+                                }
+                                action.onClick()
+                            }
+                        }
+                        row.addView(chip)
+                    }
+
+                    val hScroll = HorizontalScrollView(viewGroup.context).apply {
+                        tag = "wp_ios27_ctx_scroll"
+                        isHorizontalScrollBarEnabled = false
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            topMargin = dp(6f)
+                        }
+                        addView(row)
+                    }
+                    val insertIdx = if (targetHost === parent) (parent.indexOfChild(layout) + 1) else targetHost.childCount
+                    targetHost.addView(hScroll, insertIdx)
+                    return@after
+                }
+
                 layout.orientation = LinearLayout.VERTICAL
                 val parentItems = layout.children.toList()
                 layout.removeAllViews()
@@ -97,24 +197,18 @@ class ContextMenuActionProvider(
                 }
                 layout.addView(scrollView)
 
-                for (provider in providers) {
-                    try {
-                        val action =
-                            provider.createAction(activity, mainPopupWindow, fMessage) ?: continue
-                        val button = buildActionPill(
-                            activity = activity,
-                            action = action,
-                            onActionClick = {
-                                if (action.autoDismiss) {
-                                    runCatching { mainPopupWindow.dismiss() }
-                                }
-                                action.onClick()
+                for (action in actions) {
+                    val button = buildActionPill(
+                        activity = activity,
+                        action = action,
+                        onActionClick = {
+                            if (action.autoDismiss) {
+                                runCatching { mainPopupWindow.dismiss() }
                             }
-                        )
-                        buttonLayout.addView(button)
-                    } catch (e: Exception) {
-                        logDebug(e)
-                    }
+                            action.onClick()
+                        }
+                    )
+                    buttonLayout.addView(button)
                 }
             }
         }

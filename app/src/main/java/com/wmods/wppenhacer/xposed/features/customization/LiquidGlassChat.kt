@@ -73,6 +73,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         var listListenerAttached = false
         var sendWatcherAttached = false
         var topFloated = false
+        var topOffsetWatcherAttached = false
         var bottomFloated = false
     }
 
@@ -283,12 +284,22 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 if (list != null) {
                     list.setPadding(
                         list.paddingLeft,
-                        maxOf(list.paddingTop, topH + dp(activity, 6f)),
+                        maxOf(list.paddingTop, topH + dp(activity, 8f)),
                         list.paddingRight,
                         list.paddingBottom
                     )
                 }
             }
+            attachDynamicTopOffsetGuard(
+                activity = activity,
+                holder = holder,
+                topLca = topLca,
+                toolbar = toolbar,
+                topAnchor = topAnchor,
+                topBranch = topBranch,
+                listBranch = listBranch,
+                list = list
+            )
         } else if (topAnchor != null) {
             topAnchor.setBackgroundColor(Color.TRANSPARENT)
             topAnchor.translationZ = dpf(activity, 32f)
@@ -607,6 +618,151 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             }
         }
         for (d in holder.drawables) d.requestCapture()
+    }
+
+    private fun attachDynamicTopOffsetGuard(
+        activity: Activity,
+        holder: ChatGlassHolder,
+        topLca: ViewGroup,
+        toolbar: ViewGroup?,
+        topAnchor: View?,
+        topBranch: View,
+        listBranch: View,
+        list: View?
+    ) {
+        val syncRunnable = Runnable {
+            runCatching {
+                syncTopOffsetsAndBanners(activity, topLca, toolbar, topAnchor, topBranch, listBranch, list)
+            }
+        }
+        topBranch.post(syncRunnable)
+        topBranch.postDelayed(syncRunnable, 180L)
+        topBranch.postDelayed(syncRunnable, 480L)
+
+        if (holder.topOffsetWatcherAttached) return
+        holder.topOffsetWatcherAttached = true
+
+        val layoutWatcher = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            topBranch.removeCallbacks(syncRunnable)
+            topBranch.post(syncRunnable)
+        }
+        toolbar?.addOnLayoutChangeListener(layoutWatcher)
+        topBranch.addOnLayoutChangeListener(layoutWatcher)
+        listBranch.addOnLayoutChangeListener(layoutWatcher)
+        list?.addOnLayoutChangeListener(layoutWatcher)
+
+        val hierarchyWatcher = object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View?, child: View?) {
+                topBranch.removeCallbacks(syncRunnable)
+                topBranch.post(syncRunnable)
+            }
+            override fun onChildViewRemoved(parent: View?, child: View?) {
+                topBranch.removeCallbacks(syncRunnable)
+                topBranch.post(syncRunnable)
+            }
+        }
+        topLca.setOnHierarchyChangeListener(hierarchyWatcher)
+        if (listBranch is ViewGroup) {
+            listBranch.setOnHierarchyChangeListener(hierarchyWatcher)
+        }
+    }
+
+    private fun syncTopOffsetsAndBanners(
+        activity: Activity,
+        topLca: ViewGroup,
+        toolbar: ViewGroup?,
+        topAnchor: View?,
+        topBranch: View,
+        listBranch: View,
+        list: View?
+    ) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val barView = toolbar?.takeIf { it.height > 0 } ?: topAnchor?.takeIf { it.height > 0 } ?: topBranch
+        val barH = barView.height
+        if (barH <= 0) return
+
+        val barLoc = IntArray(2)
+        val listBranchLoc = IntArray(2)
+        barView.getLocationInWindow(barLoc)
+        listBranch.getLocationInWindow(listBranchLoc)
+
+        val visualBarBottomInListBranch = (barLoc[1] + barH - listBranchLoc[1]).coerceAtLeast(barH)
+        val gapPx = dp(activity, 4f)
+
+        // Sabitlenen mesaj / duyuru / arama banner'larini bul ve cam barin tam altina oturt
+        val banners = collectTopBanners(topLca, topBranch, listBranch, list)
+        var cursorY = visualBarBottomInListBranch + gapPx
+        var totalBannerH = 0
+
+        for (banner in banners) {
+            if (banner.visibility != View.VISIBLE || banner.height <= 0) continue
+            val bLoc = IntArray(2)
+            banner.getLocationInWindow(bLoc)
+            val naturalTopInListBranch = (bLoc[1] - banner.translationY.toInt()) - listBranchLoc[1]
+            val targetTy = (cursorY - naturalTopInListBranch).coerceAtLeast(0).toFloat()
+            if (abs(banner.translationY - targetTy) > 1f) {
+                banner.translationY = targetTy
+            }
+            if (banner.translationZ < dpf(activity, 20f)) {
+                banner.translationZ = dpf(activity, 20f)
+            }
+            cursorY += banner.height + gapPx
+            totalBannerH += banner.height + gapPx
+        }
+
+        if (list != null) {
+            if (list is ViewGroup) list.clipToPadding = false
+            val targetPadTop = visualBarBottomInListBranch + totalBannerH + dp(activity, 6f)
+            if (abs(list.paddingTop - targetPadTop) > dp(activity, 2f)) {
+                list.setPadding(
+                    list.paddingLeft,
+                    targetPadTop,
+                    list.paddingRight,
+                    list.paddingBottom
+                )
+            }
+        }
+    }
+
+    private fun collectTopBanners(
+        topLca: ViewGroup,
+        topBranch: View,
+        listBranch: View,
+        list: View?
+    ): List<View> {
+        val out = mutableListOf<View>()
+        val seen = Collections.newSetFromMap(IdentityHashMap<View, Boolean>())
+
+        fun isBannerCandidate(v: View): Boolean {
+            if (v === topBranch || v === list || v.visibility != View.VISIBLE) return false
+            if (v.height <= 0 || v.height > dp(v.context as? Activity ?: return false, 120f)) return false
+            val id = v.id
+            if (id == View.NO_ID || id <= 0) return false
+            val name = runCatching { v.resources.getResourceEntryName(id) }.getOrDefault("").lowercase()
+            return name.contains("pinned") ||
+                name.contains("pin_in_chat") ||
+                name.contains("banner") ||
+                name.contains("announcement") ||
+                name.contains("ephemeral") ||
+                name.contains("conversation_header")
+        }
+
+        fun scanContainer(container: ViewGroup, depth: Int) {
+            if (depth > 3) return
+            for (i in 0 until container.childCount) {
+                val c = container.getChildAt(i)
+                if (c === topBranch || c === list) continue
+                if (isBannerCandidate(c)) {
+                    if (seen.add(c)) out.add(c)
+                } else if (c is ViewGroup && c.visibility == View.VISIBLE) {
+                    scanContainer(c, depth + 1)
+                }
+            }
+        }
+
+        if (listBranch is ViewGroup) scanContainer(listBranch, 0)
+        scanContainer(topLca, 0)
+        return out
     }
 
     private fun findBackdropRoot(activity: Activity, content: ViewGroup): ViewGroup? {
