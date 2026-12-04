@@ -800,4 +800,24 @@
     <string name="status_expiration_time">Status expiration time</string>
     <string name="status_expiration_time_sum">Shows in the status viewer how long each status has left before it expires</string>
     <string name="status_expires_in">expires in %1$s</string>
+    <string name="wa_plus_spoof">WhatsApp Plus Spoof</string>
+    <string name="wa_plus_spoof_sum_off">Unlock client-side WhatsApp Plus features (themes, icons, stickers)</string>
+    <string name="wa_plus_spoof_sum_on">Active · Tap to open options</string>
+    <string name="wa_plus_spoof_warning_title">Warning</string>
+    <string name="wa_plus_spoof_warning_msg">Turning this on can get your WhatsApp account locked, or even permanently banned. It hasn\'t been tested long-term yet, so use it at your own risk ⚠️</string>
+    <string name="wa_plus_spoof_warning_ok">OK</string>
+    <string name="wa_plus_spoof_warning_dont_show">Don\'t show again</string>
+    <string name="wa_plus_spoof_category">WhatsApp Plus Spoof</string>
+    <string name="wa_plus_spoof_all">Unlock all WhatsApp Plus features</string>
+    <string name="wa_plus_spoof_all_sum">Recommended · Automatically includes new Plus perks added in future updates</string>
+    <string name="wa_plus_spoof_selective_category">Selective Features</string>
+    <string name="wa_plus_spoof_app_themes">App Themes</string>
+    <string name="wa_plus_spoof_app_themes_sum">Unlock WhatsApp Plus app themes (APP_THEMES)</string>
+    <string name="wa_plus_spoof_app_icons">App Icons</string>
+    <string name="wa_plus_spoof_app_icons_sum">Unlock WhatsApp Plus launcher icons (APP_ICONS)</string>
+    <string name="wa_plus_spoof_stickers">Stickers</string>
+    <string name="wa_plus_spoof_stickers_sum">Unlock WhatsApp Plus sticker packs (STICKERS)</string>
+    <string name="wa_plus_spoof_other">Other / Future Features</string>
+    <string name="wa_plus_spoof_other_sum">Unlock additional WhatsApp Plus entitlement flags</string>
+    <string name="wa_plus_spoof_credit">Inspired by RevealedSoulEven</string>
 </resources>

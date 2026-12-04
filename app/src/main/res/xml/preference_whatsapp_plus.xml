@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory
+        app:iconSpaceReserved="false"
+        app:title="@string/wa_plus_spoof_category">
+
+        <rikka.material.preference.MaterialSwitchPreference
+            app:defaultValue="true"
+            app:key="wa_plus_spoof_all"
+            app:summary="@string/wa_plus_spoof_all_sum"
+            app:title="@string/wa_plus_spoof_all" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:iconSpaceReserved="false"
+        app:title="@string/wa_plus_spoof_selective_category">
+
+        <rikka.material.preference.MaterialSwitchPreference
+            app:defaultValue="true"
+            app:key="wa_plus_spoof_app_themes"
+            app:summary="@string/wa_plus_spoof_app_themes_sum"
+            app:title="@string/wa_plus_spoof_app_themes" />
+
+        <rikka.material.preference.MaterialSwitchPreference
+            app:defaultValue="true"
+            app:key="wa_plus_spoof_app_icons"
+            app:summary="@string/wa_plus_spoof_app_icons_sum"
+            app:title="@string/wa_plus_spoof_app_icons" />
+
+        <rikka.material.preference.MaterialSwitchPreference
+            app:defaultValue="true"
+            app:key="wa_plus_spoof_stickers"
+            app:summary="@string/wa_plus_spoof_stickers_sum"
+            app:title="@string/wa_plus_spoof_stickers" />
+
+        <rikka.material.preference.MaterialSwitchPreference
+            app:defaultValue="true"
+            app:key="wa_plus_spoof_other"
+            app:summary="@string/wa_plus_spoof_other_sum"
+            app:title="@string/wa_plus_spoof_other" />
+
+    </PreferenceCategory>
+
+</PreferenceScreen>

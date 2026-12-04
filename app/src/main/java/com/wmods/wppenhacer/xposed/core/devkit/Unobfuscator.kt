@@ -4467,6 +4467,48 @@ object Unobfuscator {
         }
     }
 
+    @JvmStatic
+    fun loadWhatsAppPlusCheckMethods(classLoader: ClassLoader): Array<Method> {
+        return UnobfuscatorCache.getInstance().getMethods(classLoader) {
+            val enumClassData = bridge.findClass {
+                matcher {
+                    modifiers = 0x4000
+                    usingStrings("APP_THEMES", "APP_ICONS", "STICKERS")
+                }
+            }.firstOrNull() ?: return@getMethods emptyArray()
+
+            val enumName = enumClassData.name
+            val candidates = bridge.findMethod {
+                matcher {
+                    returnType = "boolean"
+                    paramTypes(enumName)
+                    addUsingField(
+                        org.luckypray.dexkit.query.matchers.FieldMatcher()
+                            .name("retainedUntilAppRestart")
+                            .type("boolean"),
+                        UsingType.Read
+                    )
+                }
+            }
+
+            val resolved = LinkedHashMap<String, Method>()
+            for (methodData in candidates) {
+                val clazz = runCatching {
+                    methodData.declaredClass?.getInstance(classLoader)
+                }.getOrNull() ?: continue
+                val method = clazz.declaredMethods.firstOrNull { m ->
+                    m.name == methodData.name &&
+                        m.returnType == Boolean::class.javaPrimitiveType &&
+                        m.parameterTypes.size == 1 &&
+                        m.parameterTypes[0].name == enumName
+                } ?: continue
+                val key = "${clazz.name}#${method.name}(${method.parameterTypes[0].name})"
+                resolved[key] = method
+            }
+            resolved.values.toTypedArray()
+        }
+    }
+
     private class BridgeRouter {
 
         private fun <T> execute(callable: DexKitManager.BridgeCallable<T>): T {

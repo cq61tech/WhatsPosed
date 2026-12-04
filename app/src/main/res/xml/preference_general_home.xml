@@ -52,6 +52,12 @@
             app:summary="@string/disable_ads_sum"
             app:title="@string/disable_ads" />
 
+        <com.wmods.wppenhacer.preference.WhatsAppPlusSwitchPreference
+            app:defaultValue="false"
+            app:key="wa_plus_spoof"
+            app:summary="@string/wa_plus_spoof_sum_off"
+            app:title="@string/wa_plus_spoof" />
+
         <rikka.material.preference.MaterialSwitchPreference
             app:key="force_english"
             app:title="@string/force_english" />

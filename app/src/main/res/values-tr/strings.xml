@@ -726,4 +726,24 @@
     <string name="status_expiration_time">Durum sona erme süresi</string>
     <string name="status_expiration_time_sum">Durum görüntüleyicide her durumun sona ermesine ne kadar kaldığını gösterir</string>
     <string name="status_expires_in">%1$s sonra sona erer</string>
+    <string name="wa_plus_spoof">WhatsApp Plus Aldatması</string>
+    <string name="wa_plus_spoof_sum_off">İstemci tarafı WhatsApp Plus özelliklerini aç (temalar, ikonlar, çıkartmalar)</string>
+    <string name="wa_plus_spoof_sum_on">Aktif · Seçenekleri açmak için dokun</string>
+    <string name="wa_plus_spoof_warning_title">Uyarı</string>
+    <string name="wa_plus_spoof_warning_msg">Bu ayarı açmak WhatsApp hesabının geçici olarak kilitlenmesine, hatta kalıcı olarak yasaklanmasına yol açabilir. Henüz uzun vadede denenmedi; riski göze alıyorsan kullan ⚠️</string>
+    <string name="wa_plus_spoof_warning_ok">Tamam</string>
+    <string name="wa_plus_spoof_warning_dont_show">Bir daha gösterme</string>
+    <string name="wa_plus_spoof_category">WhatsApp Plus Aldatması</string>
+    <string name="wa_plus_spoof_all">Tüm WhatsApp Plus özelliklerini aç</string>
+    <string name="wa_plus_spoof_all_sum">Önerilen · Yeni güncellemelerde eklenecek Plus özelliklerini de otomatik açar</string>
+    <string name="wa_plus_spoof_selective_category">Seçici Özellikler</string>
+    <string name="wa_plus_spoof_app_themes">Uygulama Temaları</string>
+    <string name="wa_plus_spoof_app_themes_sum">WhatsApp Plus uygulama temalarını aç (APP_THEMES)</string>
+    <string name="wa_plus_spoof_app_icons">Uygulama İkonları</string>
+    <string name="wa_plus_spoof_app_icons_sum">WhatsApp Plus uygulama ikonlarını aç (APP_ICONS)</string>
+    <string name="wa_plus_spoof_stickers">Çıkartmalar</string>
+    <string name="wa_plus_spoof_stickers_sum">WhatsApp Plus çıkartma paketlerini aç (STICKERS)</string>
+    <string name="wa_plus_spoof_other">Diğer / Yeni Özellikler</string>
+    <string name="wa_plus_spoof_other_sum">Ek veya sonradan eklenen diğer WhatsApp Plus yetkilerini aç</string>
+    <string name="wa_plus_spoof_credit">RevealedSoulEven geliştiricisinden esinlendi</string>
 </resources>
