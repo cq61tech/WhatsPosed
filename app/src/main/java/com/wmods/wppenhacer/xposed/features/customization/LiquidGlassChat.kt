@@ -75,6 +75,8 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         var topFloated = false
         var topOffsetWatcherAttached = false
         var bottomFloated = false
+        var scrollBottomWatcherAttached = false
+        val origScrollBottomMargins = WeakHashMap<View, Int>()
     }
 
     private val holders = WeakHashMap<Activity, ChatGlassHolder>()
@@ -490,7 +492,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             // Clear intermediate wrapper backgrounds inside footer so nothing dims the glass
             listOf("text_entry_layout", "input_layout", "conversation_entry_action_button", "send_container").forEach { idName ->
                 findByName(activity, idName)?.let { v ->
-                    if (v !== inputCard) {
+                    if (v !== inputCard && (idName != "conversation_entry_action_button" || v is ViewGroup)) {
                         v.setBackgroundColor(Color.TRANSPARENT)
                         v.backgroundTintList = null
                         v.elevation = 0f
@@ -580,10 +582,11 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         }
 
         fun styleBottomActionButtons() {
-            val actionBtnIds = listOf("voice_note_btn", "send", "input_circle_button")
+            val actionBtnIds = listOf("voice_note_btn", "send", "input_circle_button", "conversation_entry_action_button")
             for (btnName in actionBtnIds) {
                 val btn = findByName(activity, btnName) ?: continue
                 if (btn === inputCard) continue
+                if (btnName == "conversation_entry_action_button" && btn is ViewGroup) continue
                 bottomExcluded.add(btn)
                 btn.backgroundTintList = null
                 styleIsland(
@@ -604,64 +607,98 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         styleBottomActionButtons()
 
         // --- 3) KEEP SCROLL-TO-BOTTOM BUTTON ABOVE LIQUID GLASS FOOTER ---
-        val scrollBottomBtn = listOf("scroll_bottom", "scroll_to_bottom", "scroll_down_button")
-            .firstNotNullOfOrNull { findByName(activity, it) }
-            ?: run {
-                var found: View? = null
-                val q = ArrayDeque<View>()
-                q.add(content)
-                while (q.isNotEmpty()) {
-                    val cur = q.removeFirst()
-                    if (cur.id != View.NO_ID) {
-                        val entry = runCatching { cur.resources.getResourceEntryName(cur.id) }.getOrNull().orEmpty()
-                        if (entry.contains("scroll", ignoreCase = true) &&
-                            (entry.contains("bottom", ignoreCase = true) || entry.contains("down", ignoreCase = true))
-                        ) {
-                            found = cur
-                            break
-                        }
-                    }
-                    if (cur is ViewGroup) {
-                        for (i in 0 until cur.childCount) q.add(cur.getChildAt(i))
-                    }
+        fun isDescendantOf(node: View, ancestor: View?): Boolean {
+            if (ancestor == null) return false
+            var cur: View? = node
+            while (cur != null) {
+                if (cur === ancestor) return true
+                cur = cur.parent as? View
+            }
+            return false
+        }
+
+        fun syncScrollBottomButton() {
+            val scrollBtn = listOf("scroll_bottom", "scroll_to_bottom", "scroll_down_button")
+                .firstNotNullOfOrNull { findByName(activity, it) }
+                ?: return
+            if (isDescendantOf(scrollBtn, footer) || scrollBtn === footerBranch) return
+
+            // Unclip parent chain so lifting via bottomMargin never clips the button
+            var p: View? = scrollBtn.parent as? View
+            while (p != null) {
+                if (p is ViewGroup) {
+                    p.clipChildren = false
+                    p.clipToPadding = false
                 }
-                found
+                if (p === botLca || p === content) break
+                p = p.parent as? View
             }
 
-        if (scrollBottomBtn != null) {
-            bottomExcluded.add(scrollBottomBtn)
-            val footerTopRef = (inputCard ?: footer)?.takeIf { it.height > 0 }
-            val liftPx = if (footerTopRef != null && scrollBottomBtn.height > 0) {
+            if (scrollBtn.translationZ < dpf(activity, 28f)) {
+                scrollBtn.translationZ = dpf(activity, 28f)
+            }
+            if (scrollBtn.elevation < dpf(activity, 6f)) {
+                scrollBtn.elevation = dpf(activity, 6f)
+            }
+
+            val iconBtn = findByName(activity, "scroll_bottom_icon")?.takeIf { isDescendantOf(it, scrollBtn) }
+            val visualTarget = iconBtn ?: scrollBtn
+            if (visualTarget.tag != "wp_lg_scroll_glass") {
+                visualTarget.tag = "wp_lg_scroll_glass"
+                if (iconBtn != null) {
+                    scrollBtn.background = null
+                    scrollBtn.backgroundTintList = null
+                    scrollBtn.clipToOutline = false
+                }
+                visualTarget.backgroundTintList = null
+                visualTarget.background = StaticFrostedPillDrawable(
+                    dark = dark,
+                    density = activity.resources.displayMetrics.density
+                )
+                visualTarget.outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(v: View, outline: Outline) {
+                        if (v.width <= 0 || v.height <= 0) {
+                            ViewOutlineProvider.BACKGROUND.getOutline(v, outline)
+                            return
+                        }
+                        outline.setRoundRect(0, 0, v.width, v.height, min(v.width, v.height) / 2f)
+                    }
+                }
+                visualTarget.clipToOutline = visualTarget.width > 0 && visualTarget.height > 0
+            } else if (!visualTarget.clipToOutline && visualTarget.width > 0 && visualTarget.height > 0) {
+                visualTarget.clipToOutline = true
+                visualTarget.invalidateOutline()
+            }
+
+            val footerTopRef = inputCard?.takeIf { it.isShown && it.height > 0 }
+                ?: footer?.takeIf { it.isShown && it.height > 0 }
+                ?: footerBranch?.takeIf { it.isShown && it.height > 0 }
+
+            if (scrollBtn.visibility == View.VISIBLE && scrollBtn.height > 0 && footerTopRef != null) {
                 val fLoc = IntArray(2)
                 val sLoc = IntArray(2)
                 footerTopRef.getLocationInWindow(fLoc)
-                scrollBottomBtn.getLocationInWindow(sLoc)
-                val naturalBottom = (sLoc[1] - scrollBottomBtn.translationY) + scrollBottomBtn.height
-                val desiredBottom = fLoc[1] - dp(activity, 10f)
-                (desiredBottom - naturalBottom).coerceAtMost(0f)
-            } else {
-                -((footer?.height?.takeIf { it > 0 } ?: dp(activity, 56f)) + dp(activity, 6f)).toFloat()
+                scrollBtn.getLocationInWindow(sLoc)
+                val naturalBottom = (sLoc[1] - scrollBtn.translationY.toInt()) + scrollBtn.height
+                val desiredBottom = fLoc[1] - dp(activity, 12f)
+                val overlap = naturalBottom - desiredBottom
+                if (overlap > dp(activity, 2f)) {
+                    val mlp = scrollBtn.layoutParams as? ViewGroup.MarginLayoutParams
+                    if (mlp != null) {
+                        val orig = holder.origScrollBottomMargins.getOrPut(scrollBtn) { mlp.bottomMargin }
+                        val maxAllowed = orig + footerTopRef.height + dp(activity, 40f)
+                        val nextMargin = (mlp.bottomMargin + overlap).coerceAtMost(maxAllowed)
+                        if (nextMargin != mlp.bottomMargin) {
+                            mlp.bottomMargin = nextMargin
+                            scrollBtn.layoutParams = mlp
+                        }
+                    } else {
+                        scrollBtn.translationY = -overlap.toFloat()
+                    }
+                }
             }
-            if (abs(scrollBottomBtn.translationY - liftPx) > 1f) {
-                scrollBottomBtn.translationY = liftPx
-            }
-            if (scrollBottomBtn.translationZ < dpf(activity, 26f)) {
-                scrollBottomBtn.translationZ = dpf(activity, 26f)
-            }
-            scrollBottomBtn.backgroundTintList = null
-            styleIsland(
-                activity = activity,
-                view = scrollBottomBtn,
-                backdropRoot = sharedBackdrop,
-                excludeSet = bottomExcluded,
-                holder = holder,
-                isCircle = true,
-                dark = dark,
-                radiusDp = 22f,
-                padHDp = 0f,
-                padVDp = 0f
-            )
         }
+        syncScrollBottomButton()
 
         // Watch send_container so when 'send' ViewStub inflates on typing, it gets Liquid Glass too
         if (!holder.sendWatcherAttached) {
@@ -677,9 +714,17 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             }
         }
 
+        if (!holder.scrollBottomWatcherAttached) {
+            holder.scrollBottomWatcherAttached = true
+            content.viewTreeObserver.addOnGlobalLayoutListener {
+                runCatching { syncScrollBottomButton() }
+            }
+        }
+
         if (list != null && !holder.listListenerAttached) {
             holder.listListenerAttached = true
             list.viewTreeObserver.addOnScrollChangedListener {
+                runCatching { syncScrollBottomButton() }
                 for (d in holder.drawables) d.requestCapture()
             }
         }
@@ -1020,7 +1065,10 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         view.elevation = dpf(activity, 5f)
         view.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, outline: Outline) {
-                if (v.width <= 0 || v.height <= 0) return
+                if (v.width <= 0 || v.height <= 0) {
+                    ViewOutlineProvider.BACKGROUND.getOutline(v, outline)
+                    return
+                }
                 val r = if (isCircle) min(v.width, v.height) / 2f else min(radiusPx, min(v.width, v.height) / 2f)
                 outline.setRoundRect(0, 0, v.width, v.height, r)
             }
