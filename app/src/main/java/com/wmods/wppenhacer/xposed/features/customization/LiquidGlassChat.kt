@@ -661,7 +661,6 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         toolbar?.addOnLayoutChangeListener(layoutWatcher)
         topBranch.addOnLayoutChangeListener(layoutWatcher)
         listBranch.addOnLayoutChangeListener(layoutWatcher)
-        list?.addOnLayoutChangeListener(layoutWatcher)
 
         val hierarchyWatcher = object : ViewGroup.OnHierarchyChangeListener {
             override fun onChildViewAdded(parent: View?, child: View?) {
@@ -697,6 +696,32 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         val barH = barView.height
         if (barH <= 0) return
 
+        // Ust bar haplarini (back, contact, sag aksiyon menusu) ayni dikey merkezde hizala
+        if (toolbar != null) {
+            val backV = findByName(activity, "back") ?: findDirectNavButton(toolbar)
+            val contactV = findByName(activity, "conversation_contact")
+                ?: findByName(activity, "conversation_contact_name")?.parent as? View
+            val actionV = findActionMenuView(toolbar)
+            val refV = backV?.takeIf { it.visibility == View.VISIBLE && it.height > 0 }
+                ?: contactV?.takeIf { it.visibility == View.VISIBLE && it.height > 0 }
+            if (refV != null) {
+                val refLoc = IntArray(2)
+                refV.getLocationInWindow(refLoc)
+                val refCenterY = refLoc[1] + refV.height / 2f
+                listOfNotNull(contactV, actionV).forEach { pill ->
+                    if (pill !== refV && pill.visibility == View.VISIBLE && pill.height > 0) {
+                        val pLoc = IntArray(2)
+                        pill.getLocationInWindow(pLoc)
+                        val naturalCenterY = (pLoc[1] - pill.translationY) + pill.height / 2f
+                        val targetTy = refCenterY - naturalCenterY
+                        if (abs(pill.translationY - targetTy) > 0.5f) {
+                            pill.translationY = targetTy
+                        }
+                    }
+                }
+            }
+        }
+
         val barLoc = IntArray(2)
         val listBranchLoc = IntArray(2)
         barView.getLocationInWindow(barLoc)
@@ -722,29 +747,37 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             if (banner.translationZ < dpf(activity, 20f)) {
                 banner.translationZ = dpf(activity, 20f)
             }
-            // Siyah AMOLED pin seridini gercek Liquid Glass adasina cevir
-            fun clearBgDeep(v: View, depth: Int) {
-                if (depth > 4) return
-                v.background = null
-                v.backgroundTintList = null
-                if (v is ViewGroup) {
-                    for (i in 0 until v.childCount) clearBgDeep(v.getChildAt(i), depth + 1)
+            // Sifir real-time blur: hafif, kasmayan statik buzlu gri-beyaz cam hapi (tek sefer uygulanir)
+            if (banner.tag != "wp_lg_static_pin") {
+                banner.tag = "wp_lg_static_pin"
+                fun clearBgDeep(v: View, depth: Int) {
+                    if (depth > 4) return
+                    v.background = null
+                    v.backgroundTintList = null
+                    if (v is ViewGroup) {
+                        for (i in 0 until v.childCount) clearBgDeep(v.getChildAt(i), depth + 1)
+                    }
                 }
+                clearBgDeep(banner, 0)
+                setHorizontalMargins(banner, dp(activity, 10f), dp(activity, 10f))
+                banner.setPadding(dp(activity, 12f), dp(activity, 7f), dp(activity, 12f), dp(activity, 7f))
+                val rPx = dpf(activity, 18f)
+                banner.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = rPx
+                    setColor(if (dark) Color.argb(196, 38, 43, 50) else Color.argb(215, 236, 240, 244))
+                    setStroke(dp(activity, 1.1f).coerceAtLeast(1), if (dark) Color.argb(92, 255, 255, 255) else Color.argb(140, 255, 255, 255))
+                }
+                banner.elevation = dpf(activity, 4f)
+                banner.outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(v: View, outline: Outline) {
+                        if (v.width > 0 && v.height > 0) {
+                            outline.setRoundRect(0, 0, v.width, v.height, min(rPx, min(v.width, v.height) / 2f))
+                        }
+                    }
+                }
+                banner.clipToOutline = true
             }
-            clearBgDeep(banner, 0)
-            setHorizontalMargins(banner, dp(activity, 10f), dp(activity, 10f))
-            styleIsland(
-                activity = activity,
-                view = banner,
-                backdropRoot = sharedBackdrop,
-                excludeSet = topExcluded,
-                holder = holder,
-                isCircle = false,
-                dark = dark,
-                radiusDp = 18f,
-                padHDp = 10f,
-                padVDp = 6f
-            )
             cursorY += banner.height + gapPx
             totalBannerH += banner.height + gapPx
         }

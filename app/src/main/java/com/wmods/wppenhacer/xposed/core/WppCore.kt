@@ -324,37 +324,39 @@ object WppCore {
     @JvmStatic
     @JvmOverloads
     fun sendRawMessageSilent(rawJid: String, message: String, prebuiltJid: Any? = null): Boolean {
-        return try {
-            var actInst = mActionUser ?: getActionUser()
-            if (actInst == null && actionUser != null) {
-                val conv = getCurrentConversation()
-                if (conv != null) {
-                    var cls: Class<*>? = conv.javaClass
-                    while (cls != null && actInst == null) {
-                        for (f in cls.declaredFields) {
-                            if (actionUser!!.isAssignableFrom(f.type)) {
-                                f.isAccessible = true
-                                actInst = f.get(conv)
-                                if (actInst != null) {
-                                    mActionUser = actInst
-                                    break
-                                }
-                            }
+        val reflectionOk = try {
+            fun findActionUserOn(target: Any?): Any? {
+                if (target == null || actionUser == null) return null
+                var cls: Class<*>? = target.javaClass
+                while (cls != null) {
+                    for (f in cls.declaredFields) {
+                        if (actionUser!!.isAssignableFrom(f.type)) {
+                            f.isAccessible = true
+                            val v = f.get(target)
+                            if (v != null) return v
                         }
-                        cls = cls.superclass
                     }
+                    cls = cls.superclass
                 }
+                return null
             }
-            if (actInst == null) return false
 
-            val senderMethod = ReflectionUtils.findMethodUsingFilterIfExists(actionUser) { method ->
-                List::class.java.isAssignableFrom(method.returnType) &&
+            var actInst = mActionUser
+                ?: findActionUserOn(mConversationDelegate)
+                ?: findActionUserOn(getCurrentConversation())
+                ?: getActionUser()
+            if (actInst != null) mActionUser = actInst
+
+            val senderMethod = if (actInst != null) {
+                ReflectionUtils.findMethodUsingFilterIfExists(actionUser) { method ->
+                    List::class.java.isAssignableFrom(method.returnType) &&
+                        ReflectionUtils.findIndexOfType(method.parameterTypes, String::class.java) != -1 &&
+                        ReflectionUtils.findIndexOfType(method.parameterTypes, List::class.java) != -1
+                } ?: ReflectionUtils.findMethodUsingFilterIfExists(actionUser) { method ->
                     ReflectionUtils.findIndexOfType(method.parameterTypes, String::class.java) != -1 &&
-                    ReflectionUtils.findIndexOfType(method.parameterTypes, List::class.java) != -1
-            } ?: ReflectionUtils.findMethodUsingFilterIfExists(actionUser) { method ->
-                ReflectionUtils.findIndexOfType(method.parameterTypes, String::class.java) != -1 &&
-                    ReflectionUtils.findIndexOfType(method.parameterTypes, List::class.java) != -1
-            } ?: return false
+                        ReflectionUtils.findIndexOfType(method.parameterTypes, List::class.java) != -1
+                }
+            } else null
 
             val current = getCurrentUserJid()
             val userJid = prebuiltJid
@@ -365,25 +367,63 @@ object WppCore {
                     mGenJidMethod?.invoke(compField.get(null), rawJid)
                 }.getOrNull()
                 ?: createUserJid(rawJid)
-                ?: return false
 
-            val newObject = arrayOfNulls<Any>(senderMethod.parameterCount)
-            for (i in newObject.indices) {
-                val param = senderMethod.parameterTypes[i]
-                newObject[i] = ReflectionUtils.getDefaultValue(param)
-            }
-            val msgIdx = ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, String::class.java)
-            val listIdx = ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, List::class.java)
-            if (msgIdx == -1 || listIdx == -1) return false
-            newObject[msgIdx] = message
-            newObject[listIdx] = Collections.singletonList(userJid)
-            senderMethod.isAccessible = true
-            senderMethod.invoke(actInst, *newObject)
-            true
+            if (actInst != null && senderMethod != null && userJid != null) {
+                val newObject = arrayOfNulls<Any>(senderMethod.parameterCount)
+                for (i in newObject.indices) {
+                    val param = senderMethod.parameterTypes[i]
+                    newObject[i] = ReflectionUtils.getDefaultValue(param)
+                }
+                val msgIdx = ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, String::class.java)
+                val listIdx = ReflectionUtils.findIndexOfType(senderMethod.parameterTypes, List::class.java)
+                if (msgIdx != -1 && listIdx != -1) {
+                    newObject[msgIdx] = message
+                    newObject[listIdx] = Collections.singletonList(userJid)
+                    senderMethod.isAccessible = true
+                    senderMethod.invoke(actInst, *newObject)
+                    true
+                } else false
+            } else false
         } catch (e: Exception) {
             YukiLog.log(e)
             false
         }
+        if (reflectionOk) return true
+
+        // Yedek yol: acik sohbetin yerel entry + send dugmesi uzerinden ilet (grup/LID/bireysel tam uyumlu)
+        val conv = getCurrentConversation() ?: return false
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val sentFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            try {
+                val entryId = Utils.getID("entry", "id")
+                val sendId = Utils.getID("send", "id")
+                val entry = if (entryId > 0) conv.findViewById<android.widget.EditText>(entryId) else null
+                val sendBtn = if (sendId > 0) conv.findViewById<android.view.View>(sendId) else null
+                if (entry != null && sendBtn != null) {
+                    val prevDraft = entry.text?.toString().orEmpty()
+                    entry.setText(message)
+                    val clicked = sendBtn.performClick() || run {
+                        sendBtn.callOnClick()
+                    }
+                    if (!clicked) {
+                        sendBtn.post { runCatching { sendBtn.performClick() } }
+                    }
+                    if (prevDraft.isNotEmpty()) {
+                        entry.postDelayed({
+                            if (entry.text.isNullOrEmpty()) entry.setText(prevDraft)
+                        }, 120L)
+                    }
+                    sentFlag.set(true)
+                }
+            } catch (e: Exception) {
+                YukiLog.log(e)
+            } finally {
+                latch.countDown()
+            }
+        }
+        runCatching { latch.await(1500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        return sentFlag.get()
     }
 
     @JvmStatic

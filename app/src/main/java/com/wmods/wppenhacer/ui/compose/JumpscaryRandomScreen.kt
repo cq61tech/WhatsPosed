@@ -36,6 +36,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -91,6 +93,7 @@ object JumpscaryCatalog {
     const val PREF_IMAGES = "jumpscary_selected_images"
     const val PREF_SOUNDS = "jumpscary_selected_sounds"
     const val PREF_FREQ = "jumpscary_frequency"
+    const val PREF_CUSTOM_MIN = "jumpscary_custom_minutes"
 }
 
 class JumpscaryRandomPrefs(context: Context) {
@@ -102,7 +105,9 @@ class JumpscaryRandomPrefs(context: Context) {
         private set
     var selectedSounds by mutableStateOf(parseCsv(sp.getString(JumpscaryCatalog.PREF_SOUNDS, "1,2,3,4")))
         private set
-    var frequency by mutableStateOf(sp.getString(JumpscaryCatalog.PREF_FREQ, "normal") ?: "normal")
+    var frequency by mutableStateOf(normalizeFreq(sp.getString(JumpscaryCatalog.PREF_FREQ, "relaxed")))
+        private set
+    var customMinutes by mutableIntStateOf(sp.getInt(JumpscaryCatalog.PREF_CUSTOM_MIN, 5).coerceIn(1, 60))
         private set
 
     fun updateEnabled(v: Boolean) {
@@ -135,6 +140,21 @@ class JumpscaryRandomPrefs(context: Context) {
     fun updateFrequency(freq: String) {
         frequency = freq
         sp.edit().putString(JumpscaryCatalog.PREF_FREQ, freq).apply()
+    }
+
+    fun updateCustomMinutes(mins: Int) {
+        val clamped = mins.coerceIn(1, 60)
+        customMinutes = clamped
+        sp.edit().putInt(JumpscaryCatalog.PREF_CUSTOM_MIN, clamped).apply()
+    }
+
+    private fun normalizeFreq(raw: String?): String = when (raw) {
+        "rare", "relaxed" -> "relaxed"
+        "normal", "frequent" -> "frequent"
+        "extreme" -> "extreme"
+        "chaos", "extreme_plus" -> "extreme_plus"
+        "custom" -> "custom"
+        else -> "relaxed"
     }
 
     private fun parseCsv(raw: String?): Set<String> {
@@ -209,6 +229,8 @@ fun JumpscaryRandomScreen(prefs: JumpscaryRandomPrefs, onBack: () -> Unit) {
     val playerHolder = remember { mutableListOf<MediaPlayer?>() }
     var playingSoundId by remember { mutableStateOf<String?>(null) }
     var testImagePath by remember { mutableStateOf<String?>(null) }
+    var lastTestImgId by remember { mutableStateOf<String?>(null) }
+    var lastTestSndId by remember { mutableStateOf<String?>(null) }
 
     val bitmaps = remember(context) {
         JumpscaryCatalog.images.associate { item ->
@@ -273,49 +295,78 @@ fun JumpscaryRandomScreen(prefs: JumpscaryRandomPrefs, onBack: () -> Unit) {
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.jumpscary_random_enable),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = cs.onSurface
-                                )
-                                Text(
-                                    text = stringResource(R.string.jumpscary_random_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = stringResource(R.string.jumpscary_random_enable),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
                             Switch(checked = prefs.enabled, onCheckedChange = { prefs.updateEnabled(it) })
                         }
 
-                        Text(
-                            text = stringResource(R.string.jumpscary_frequency_label),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = cs.onSurfaceVariant
-                        )
+                        // 5 sade mod (aciklama yok, surprizli butonlar)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val freqOptions = listOf(
-                                "rare" to R.string.jumpscary_freq_rare,
-                                "normal" to R.string.jumpscary_freq_normal,
+                            listOf(
+                                "relaxed" to R.string.jumpscary_freq_relaxed,
                                 "frequent" to R.string.jumpscary_freq_frequent,
-                                "chaos" to R.string.jumpscary_freq_chaos,
-                            )
-                            for ((key, resId) in freqOptions) {
+                                "extreme" to R.string.jumpscary_freq_extreme,
+                            ).forEach { (key, resId) ->
                                 FilterChip(
                                     selected = prefs.frequency == key,
                                     onClick = { prefs.updateFrequency(key) },
-                                    label = { Text(stringResource(resId), fontSize = 12.sp) }
+                                    label = { Text(stringResource(resId), fontSize = 12.5.sp) }
                                 )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "extreme_plus" to R.string.jumpscary_freq_extreme_plus,
+                                "custom" to R.string.jumpscary_freq_custom,
+                            ).forEach { (key, resId) ->
+                                FilterChip(
+                                    selected = prefs.frequency == key,
+                                    onClick = { prefs.updateFrequency(key) },
+                                    label = { Text(stringResource(resId), fontSize = 12.5.sp) }
+                                )
+                            }
+                        }
+
+                        if (prefs.frequency == "custom") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.jumpscary_custom_minutes_label, prefs.customMinutes),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = cs.onSurface
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = { prefs.updateCustomMinutes(prefs.customMinutes - 1) },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) { Text("-") }
+                                    OutlinedButton(
+                                        onClick = { prefs.updateCustomMinutes(prefs.customMinutes + 1) },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) { Text("+") }
+                                }
                             }
                         }
 
@@ -325,8 +376,14 @@ fun JumpscaryRandomScreen(prefs: JumpscaryRandomPrefs, onBack: () -> Unit) {
                                     .ifEmpty { JumpscaryCatalog.images }
                                 val sndPool = JumpscaryCatalog.sounds.filter { it.id in prefs.selectedSounds }
                                     .ifEmpty { JumpscaryCatalog.sounds }
-                                testImagePath = imgPool.random().assetPath
-                                playAssetSound(context, sndPool.random().assetPath, playerHolder)
+                                val imgCandidates = if (imgPool.size > 1) imgPool.filter { it.id != lastTestImgId } else imgPool
+                                val sndCandidates = if (sndPool.size > 1) sndPool.filter { it.id != lastTestSndId } else sndPool
+                                val pickedImg = imgCandidates.random()
+                                val pickedSnd = sndCandidates.random()
+                                lastTestImgId = pickedImg.id
+                                lastTestSndId = pickedSnd.id
+                                testImagePath = pickedImg.assetPath
+                                playAssetSound(context, pickedSnd.assetPath, playerHolder)
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp)

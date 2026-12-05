@@ -831,4 +831,9 @@
     <string name="jumpscary_test_combo">Rastgele Komboyu Test Et</string>
     <string name="jumpscary_images_header">Görseller</string>
     <string name="jumpscary_sounds_header">Sesler (dinlemek için dokun)</string>
+    <string name="jumpscary_freq_relaxed">Rahat</string>
+    <string name="jumpscary_freq_extreme">Extreme</string>
+    <string name="jumpscary_freq_extreme_plus">Extreme+++</string>
+    <string name="jumpscary_freq_custom">Custom</string>
+    <string name="jumpscary_custom_minutes_label">Aralık: %1$d dk</string>
 </resources>

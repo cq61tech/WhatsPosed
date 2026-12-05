@@ -115,22 +115,22 @@ class StickerSaver(classLoader: ClassLoader, preferences: SharedPreferences) :
 
         val sheet = (findViewByResName(decor, "design_bottom_sheet") as? ViewGroup) ?: decor
         val stickerImg = findStickerPreviewImage(sheet) ?: return
-        val actionContainer = findSheetActionContainer(sheet) ?: return
+        val (actionContainer, templateRow) = findSheetActionListAndRow(sheet) ?: return
 
-        val refText = findFirstTextView(actionContainer)
+        val refText = findFirstTextView(templateRow ?: actionContainer)
+        val refIcon = findFirstImageView(templateRow ?: actionContainer)
         val ctx = actionContainer.context
-        val btn = TextView(ctx).apply {
+
+        val row = LinearLayout(ctx).apply {
             tag = TAG_SAVE_STICKER_BTN
-            text = Utils.getString(R.string.save_sticker_action)
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-            if (refText != null) {
-                setTextColor(refText.currentTextColor)
-                typeface = refText.typeface
-            }
-            val padH = Utils.dipToPixels(20)
-            val padV = Utils.dipToPixels(14)
-            setPadding(padH, padV, padH, padV)
+            val padStart = templateRow?.paddingStart?.takeIf { it > 0 } ?: Utils.dipToPixels(20)
+            val padEnd = templateRow?.paddingEnd?.takeIf { it > 0 } ?: Utils.dipToPixels(20)
+            val padTop = templateRow?.paddingTop?.takeIf { it > 0 } ?: Utils.dipToPixels(14)
+            val padBot = templateRow?.paddingBottom?.takeIf { it > 0 } ?: Utils.dipToPixels(14)
+            setPadding(padStart, padTop, padEnd, padBot)
+            minimumHeight = templateRow?.height?.takeIf { it >= Utils.dipToPixels(44) } ?: Utils.dipToPixels(52)
             val outValue = TypedValue()
             if (ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)) {
                 setBackgroundResource(outValue.resourceId)
@@ -141,23 +141,114 @@ class StickerSaver(classLoader: ClassLoader, preferences: SharedPreferences) :
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            setOnClickListener {
-                val drawable = stickerImg.drawable
-                if (drawable == null) {
-                    Utils.showToast(Utils.getString(R.string.save_sticker_failed), Toast.LENGTH_SHORT)
-                    return@setOnClickListener
-                }
-                val bmp = drawableToBitmap(drawable)
-                dialog.dismiss()
-                if (bmp == null) {
-                    Utils.showToast(Utils.getString(R.string.save_sticker_failed), Toast.LENGTH_SHORT)
-                    return@setOnClickListener
-                }
-                val currentJid = WppCore.getCurrentUserJid()
-                CompletableFuture.runAsync { saveBitmapAsPng(bmp, currentJid) }
+        }
+
+        val iconSize = Utils.dipToPixels(24)
+        val iconView = ImageView(ctx).apply {
+            runCatching { setImageResource(R.drawable.download) }
+            val tintColor = refIcon?.imageTintList?.defaultColor ?: refText?.currentTextColor
+            if (tintColor != null) {
+                imageTintList = android.content.res.ColorStateList.valueOf(tintColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
+                marginEnd = Utils.dipToPixels(24)
             }
         }
-        actionContainer.addView(btn)
+
+        val labelView = TextView(ctx).apply {
+            text = Utils.getString(R.string.save_sticker_action)
+            gravity = Gravity.CENTER_VERTICAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            if (refText != null) {
+                setTextColor(refText.currentTextColor)
+                typeface = refText.typeface
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, refText.textSize)
+            }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        row.addView(iconView)
+        row.addView(labelView)
+        row.setOnClickListener {
+            val drawable = stickerImg.drawable
+            if (drawable == null) {
+                Utils.showToast(Utils.getString(R.string.save_sticker_failed), Toast.LENGTH_SHORT)
+                return@setOnClickListener
+            }
+            val bmp = drawableToBitmap(drawable)
+            dialog.dismiss()
+            if (bmp == null) {
+                Utils.showToast(Utils.getString(R.string.save_sticker_failed), Toast.LENGTH_SHORT)
+                return@setOnClickListener
+            }
+            val currentJid = WppCore.getCurrentUserJid()
+            CompletableFuture.runAsync { saveBitmapAsPng(bmp, currentJid) }
+        }
+        actionContainer.addView(row)
+    }
+
+    private fun findSheetActionListAndRow(sheet: ViewGroup): Pair<LinearLayout, View?>? {
+        // 1) "Favoriler'e ekle" / "Duzenle" / "Cikartma paketine ekle" metninden dis dikey listeye cik
+        val queue = ArrayDeque<View>()
+        queue.add(sheet)
+        var anchorText: TextView? = null
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            if (cur is TextView) {
+                val t = cur.text?.toString()?.lowercase().orEmpty()
+                if (t.contains("favori") || t.contains("favorite") ||
+                    t.contains("paket") || t.contains("pack") ||
+                    t == "düzenle" || t == "edit"
+                ) {
+                    anchorText = cur
+                    break
+                }
+            }
+            if (cur is ViewGroup) {
+                for (i in 0 until cur.childCount) queue.add(cur.getChildAt(i))
+            }
+        }
+
+        if (anchorText != null) {
+            var rowCandidate: View = anchorText
+            var parent = rowCandidate.parent as? ViewGroup
+            while (parent != null && parent !== sheet) {
+                if (parent is LinearLayout &&
+                    parent.orientation == LinearLayout.VERTICAL &&
+                    parent.childCount >= 2 &&
+                    countTextRows(parent) >= 2
+                ) {
+                    return parent to rowCandidate
+                }
+                rowCandidate = parent
+                parent = parent.parent as? ViewGroup
+            }
+        }
+
+        // 2) Fallback: en cok tiklanabilir menu satirina sahip dikey LinearLayout
+        val fallback = findSheetActionContainer(sheet) ?: return null
+        val sampleRow = (0 until fallback.childCount).map { fallback.getChildAt(it) }
+            .firstOrNull { it.visibility == View.VISIBLE && it is ViewGroup }
+        return fallback to sampleRow
+    }
+
+    private fun countTextRows(vg: ViewGroup): Int {
+        var count = 0
+        for (i in 0 until vg.childCount) {
+            val c = vg.getChildAt(i)
+            if (c.visibility == View.VISIBLE && findFirstTextView(c) != null) count++
+        }
+        return count
+    }
+
+    private fun findFirstImageView(v: View): ImageView? {
+        if (v is ImageView && v.drawable != null) return v
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                findFirstImageView(v.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun findStickerPreviewImage(root: ViewGroup): ImageView? {

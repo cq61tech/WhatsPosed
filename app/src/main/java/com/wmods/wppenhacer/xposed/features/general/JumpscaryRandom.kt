@@ -9,6 +9,7 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.animation.OvershootInterpolator
@@ -21,6 +22,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
 import java.security.SecureRandom
+import java.util.Collections
 
 class JumpscaryRandom(loader: ClassLoader, preferences: SharedPreferences) :
     Feature(loader, preferences) {
@@ -30,6 +32,7 @@ class JumpscaryRandom(loader: ClassLoader, preferences: SharedPreferences) :
         private const val PREF_IMAGES = "jumpscary_selected_images"
         private const val PREF_SOUNDS = "jumpscary_selected_sounds"
         private const val PREF_FREQ = "jumpscary_frequency"
+        private const val PREF_CUSTOM_MIN = "jumpscary_custom_minutes"
 
         private val IMAGE_MAP = mapOf(
             "1" to "jumpscary/images/jumpscare_1.png",
@@ -48,18 +51,31 @@ class JumpscaryRandom(loader: ClassLoader, preferences: SharedPreferences) :
     private val handler = Handler(Looper.getMainLooper())
     private val rng = SecureRandom()
     @Volatile private var resumedRef: WeakReference<Activity>? = null
-    @Volatile private var scheduled = false
+    @Volatile private var inForeground = false
     @Volatile private var showing = false
+    @Volatile private var nextFireAtMs = 0L
+
+    private val imageBag = ArrayList<String>()
+    private val soundBag = ArrayList<String>()
+    private var lastImageId: String? = null
+    private var lastSoundId: String? = null
+
+    private val bgPauseRunnable = Runnable {
+        inForeground = false
+        handler.removeCallbacks(triggerRunnable)
+    }
 
     private val triggerRunnable = Runnable {
-        scheduled = false
-        val activity = resumedRef?.get()
-        if (activity == null || activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) {
-            scheduleNext()
+        if (!inForeground) return@Runnable
+        val activity = resumedRef?.get() ?: WppCore.getCurrentActivity()
+        if (activity == null || activity.isFinishing || activity.isDestroyed) {
+            scheduleWithDelay(2000L)
             return@Runnable
         }
         fireJumpscare(activity)
-        scheduleNext()
+        val delay = nextDelayMs()
+        nextFireAtMs = SystemClock.elapsedRealtime() + delay
+        scheduleWithDelay(delay)
     }
 
     override fun getPluginName(): String = "JumpscaryRandom"
@@ -70,13 +86,25 @@ class JumpscaryRandom(loader: ClassLoader, preferences: SharedPreferences) :
         WppCore.addListenerActivity { activity, state ->
             when (state) {
                 WppCore.ActivityChangeState.ChangeType.RESUMED -> {
+                    handler.removeCallbacks(bgPauseRunnable)
                     resumedRef = WeakReference(activity)
-                    if (!scheduled) scheduleNext()
+                    val wasBg = !inForeground
+                    inForeground = true
+                    val now = SystemClock.elapsedRealtime()
+                    if (nextFireAtMs <= 0L) {
+                        val firstDelay = nextDelayMs()
+                        nextFireAtMs = now + firstDelay
+                        scheduleWithDelay(firstDelay)
+                    } else if (wasBg) {
+                        val remaining = (nextFireAtMs - now).coerceAtLeast(1500L)
+                        scheduleWithDelay(remaining)
+                    }
                 }
                 WppCore.ActivityChangeState.ChangeType.PAUSED -> {
                     if (resumedRef?.get() === activity) {
-                        resumedRef = null
-                        cancelScheduled()
+                        // Sohbet degistirirken sayaci sifirlama; sadece gercekten arka plana gecerse durdur
+                        handler.removeCallbacks(bgPauseRunnable)
+                        handler.postDelayed(bgPauseRunnable, 1500L)
                     }
                 }
                 else -> {}
@@ -85,31 +113,46 @@ class JumpscaryRandom(loader: ClassLoader, preferences: SharedPreferences) :
     }
 
     private fun nextDelayMs(): Long {
-        val (minSec, maxSec) = when (xprefs.getString(PREF_FREQ, "normal")) {
-            "rare" -> 480 to 1200
-            "frequent" -> 45 to 150
-            "chaos" -> 15 to 45
-            else -> 180 to 480
+        return when (xprefs.getString(PREF_FREQ, "relaxed")) {
+            "rare", "relaxed" -> (360 + rng.nextInt(361)) * 1000L         // Rahat: 6 - 12 dk
+            "normal", "frequent" -> (165 + rng.nextInt(31)) * 1000L       // Sik: ~3 dk (2:45 - 3:15)
+            "extreme" -> (55 + rng.nextInt(11)) * 1000L                   // Extreme: ~1 dk (55 - 65 sn)
+            "chaos", "extreme_plus" -> (14 + rng.nextInt(3)) * 1000L      // Extreme+++: ~15 sn (14 - 16 sn)
+            "custom" -> {
+                val mins = xprefs.getInt(PREF_CUSTOM_MIN, 5).coerceIn(1, 60)
+                mins * 60_000L
+            }
+            else -> (360 + rng.nextInt(361)) * 1000L
         }
-        val span = (maxSec - minSec).coerceAtLeast(1)
-        return (minSec + rng.nextInt(span + 1)) * 1000L
     }
 
-    private fun scheduleNext() {
-        if (scheduled || resumedRef?.get() == null) return
-        scheduled = true
-        handler.postDelayed(triggerRunnable, nextDelayMs())
-    }
-
-    private fun cancelScheduled() {
-        scheduled = false
+    private fun scheduleWithDelay(delayMs: Long) {
         handler.removeCallbacks(triggerRunnable)
+        handler.postDelayed(triggerRunnable, delayMs)
     }
 
     private fun parseIds(key: String, map: Map<String, String>): List<String> {
         val raw = xprefs.getString(key, "1,2,3,4").orEmpty()
         val picked = raw.split(",").map { it.trim() }.filter { map.containsKey(it) }
         return if (picked.isEmpty()) map.keys.toList() else picked
+    }
+
+    private fun drawWithoutRepeat(
+        pool: List<String>,
+        bag: ArrayList<String>,
+        lastId: String?
+    ): String {
+        if (pool.size == 1) return pool[0]
+        bag.retainAll(pool.toSet())
+        if (bag.isEmpty()) {
+            bag.addAll(pool)
+            Collections.shuffle(bag, rng)
+            if (lastId != null && bag.size > 1 && bag[0] == lastId) {
+                val swapIdx = 1 + rng.nextInt(bag.size - 1)
+                Collections.swap(bag, 0, swapIdx)
+            }
+        }
+        return bag.removeAt(0)
     }
 
     private fun fireJumpscare(activity: Activity) {
@@ -119,8 +162,13 @@ class JumpscaryRandom(loader: ClassLoader, preferences: SharedPreferences) :
 
         val imgIds = parseIds(PREF_IMAGES, IMAGE_MAP)
         val sndIds = parseIds(PREF_SOUNDS, SOUND_MAP)
-        val imgPath = IMAGE_MAP[imgIds[rng.nextInt(imgIds.size)]] ?: return
-        val sndPath = SOUND_MAP[sndIds[rng.nextInt(sndIds.size)]] ?: return
+        val imgId = drawWithoutRepeat(imgIds, imageBag, lastImageId)
+        val sndId = drawWithoutRepeat(sndIds, soundBag, lastSoundId)
+        lastImageId = imgId
+        lastSoundId = sndId
+
+        val imgPath = IMAGE_MAP[imgId] ?: return
+        val sndPath = SOUND_MAP[sndId] ?: return
 
         val dm = activity.resources.displayMetrics
         val bmp = decodeScaledBitmap(modCtx, imgPath, dm.widthPixels) ?: return

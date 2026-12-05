@@ -12,7 +12,9 @@ import android.widget.Toast
 import com.highcapable.kavaref.KavaRef.Companion.resolve
 import com.highcapable.yukihookapi.extension.kavaref.hook
 import com.wmods.wppenhacer.R
+import android.os.SystemClock
 import com.wmods.wppenhacer.xposed.core.Feature
+import com.wmods.wppenhacer.xposed.core.WppCore
 import com.wmods.wppenhacer.xposed.utils.Utils
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
@@ -38,11 +40,18 @@ class DocumentExifStripper(classLoader: ClassLoader, preferences: SharedPreferen
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lastToastMs = AtomicLong(0L)
+    private val lastPickerWindowMs = AtomicLong(0L)
     private val inHook = ThreadLocal.withInitial { false }
 
     override fun doHook() {
         if (!xprefs.getBoolean("strip_document_exif", false)) return
 
+        WppCore.addListenerActivity { activity, _ ->
+            val cls = activity.javaClass.name.lowercase()
+            if (cls.contains("document") || cls.contains("picker") || cls.contains("share") || cls.contains("composer")) {
+                lastPickerWindowMs.set(SystemClock.elapsedRealtime())
+            }
+        }
         hookOpenInputStream()
         hookOpenFileDescriptor()
         hookOpenAssetFileDescriptor()
@@ -266,19 +275,37 @@ class DocumentExifStripper(classLoader: ClassLoader, preferences: SharedPreferen
     private fun isEligibleUri(uri: Uri): Boolean {
         val scheme = uri.scheme?.lowercase() ?: return false
         val full = uri.toString().lowercase()
-        if (full.contains("thumbnail")) return false
+        // WhatsApp ic medya/duvar kagidi/profil/cache dosyalarini ASLA elleme
+        if (full.contains("thumbnail") ||
+            full.contains("wallpaper") ||
+            full.contains("avatar") ||
+            full.contains("profile") ||
+            full.contains("sticker") ||
+            full.contains("com.whatsapp") ||
+            full.contains("/whatsapp/") ||
+            full.contains("/cache/")
+        ) return false
+
         if (scheme == "content") {
             val auth = uri.authority?.lowercase().orEmpty()
             if (auth.isEmpty()) return false
             if (auth.contains("whatsapp") || auth.contains("contacts") || auth.contains("settings")) {
                 return false
             }
-            return true
+            // SAF belge secici saglayicilari her zaman belge gonderimidir
+            if (auth.contains("documents") || auth.contains("downloads") || auth.contains("fileprovider")) {
+                return true
+            }
+            // Galeri / MediaStore yalnizca belge/dosya secici yakin zamanda acildiysa
+            val sincePicker = SystemClock.elapsedRealtime() - lastPickerWindowMs.get()
+            return sincePicker in 0..90_000L
         }
         if (scheme == "file") {
             val path = uri.path?.lowercase().orEmpty()
             if (path.contains("/data/data/") || path.contains("/data/user/")) return false
-            return path.startsWith("/sdcard/") || path.startsWith("/storage/")
+            if (!path.startsWith("/sdcard/") && !path.startsWith("/storage/")) return false
+            val sincePicker = SystemClock.elapsedRealtime() - lastPickerWindowMs.get()
+            return sincePicker in 0..90_000L
         }
         return false
     }

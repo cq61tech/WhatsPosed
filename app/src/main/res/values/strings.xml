@@ -905,4 +905,9 @@
     <string name="jumpscary_test_combo">Test Random Combo</string>
     <string name="jumpscary_images_header">Images</string>
     <string name="jumpscary_sounds_header">Sounds (tap to preview)</string>
+    <string name="jumpscary_freq_relaxed">Relaxed</string>
+    <string name="jumpscary_freq_extreme">Extreme</string>
+    <string name="jumpscary_freq_extreme_plus">Extreme+++</string>
+    <string name="jumpscary_freq_custom">Custom</string>
+    <string name="jumpscary_custom_minutes_label">Interval: %1$d min</string>
 </resources>
