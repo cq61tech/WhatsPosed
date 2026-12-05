@@ -357,11 +357,12 @@ class StickerSaver(classLoader: ClassLoader, preferences: SharedPreferences) :
         return false
     }
 
-    private fun findFirstTextView(root: ViewGroup): TextView? {
-        for (i in 0 until root.childCount) {
-            val c = root.getChildAt(i)
-            if (c is TextView && c.text.isNotEmpty()) return c
-            if (c is ViewGroup) findFirstTextView(c)?.let { return it }
+    private fun findFirstTextView(root: View): TextView? {
+        if (root is TextView && root.text.isNotEmpty()) return root
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                findFirstTextView(root.getChildAt(i))?.let { return it }
+            }
         }
         return null
     }
