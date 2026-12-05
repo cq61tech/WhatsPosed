@@ -206,7 +206,10 @@ dependencies {
     implementation(libs.filepicker)
     implementation(libs.betterypermissionhelper)
     implementation(libs.bcpkix.jdk18on)
-    implementation(libs.arscblamer)
+    implementation(libs.arscblamer) {
+        exclude(group = "com.google.guava", module = "guava")
+    }
+    implementation("com.google.guava:guava:33.3.1-android")
     implementation(libs.markwon.core)
     implementation(libs.androidx.datastore.preferences)
     implementation(platform("androidx.compose:compose-bom:2026.05.00"))
