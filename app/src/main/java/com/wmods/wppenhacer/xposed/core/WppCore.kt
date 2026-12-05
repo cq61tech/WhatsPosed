@@ -322,16 +322,51 @@ object WppCore {
     }
 
     @JvmStatic
-    fun sendRawMessageSilent(rawJid: String, message: String): Boolean {
+    @JvmOverloads
+    fun sendRawMessageSilent(rawJid: String, message: String, prebuiltJid: Any? = null): Boolean {
         return try {
+            var actInst = mActionUser ?: getActionUser()
+            if (actInst == null && actionUser != null) {
+                val conv = getCurrentConversation()
+                if (conv != null) {
+                    var cls: Class<*>? = conv.javaClass
+                    while (cls != null && actInst == null) {
+                        for (f in cls.declaredFields) {
+                            if (actionUser!!.isAssignableFrom(f.type)) {
+                                f.isAccessible = true
+                                actInst = f.get(conv)
+                                if (actInst != null) {
+                                    mActionUser = actInst
+                                    break
+                                }
+                            }
+                        }
+                        cls = cls.superclass
+                    }
+                }
+            }
+            if (actInst == null) return false
+
             val senderMethod = ReflectionUtils.findMethodUsingFilterIfExists(actionUser) { method ->
                 List::class.java.isAssignableFrom(method.returnType) &&
-                        ReflectionUtils.findIndexOfType(
-                            method.parameterTypes,
-                            String::class.java
-                        ) != -1
+                    ReflectionUtils.findIndexOfType(method.parameterTypes, String::class.java) != -1 &&
+                    ReflectionUtils.findIndexOfType(method.parameterTypes, List::class.java) != -1
+            } ?: ReflectionUtils.findMethodUsingFilterIfExists(actionUser) { method ->
+                ReflectionUtils.findIndexOfType(method.parameterTypes, String::class.java) != -1 &&
+                    ReflectionUtils.findIndexOfType(method.parameterTypes, List::class.java) != -1
             } ?: return false
-            val userJid = createUserJid(rawJid) ?: return false
+
+            val current = getCurrentUserJid()
+            val userJid = prebuiltJid
+                ?: current?.let { it.phoneJid ?: it.userJid }
+                ?: runCatching {
+                    val compField = FMessageWpp.UserJid.TYPE_JID.getDeclaredField("Companion")
+                    compField.isAccessible = true
+                    mGenJidMethod?.invoke(compField.get(null), rawJid)
+                }.getOrNull()
+                ?: createUserJid(rawJid)
+                ?: return false
+
             val newObject = arrayOfNulls<Any>(senderMethod.parameterCount)
             for (i in newObject.indices) {
                 val param = senderMethod.parameterTypes[i]
@@ -342,7 +377,8 @@ object WppCore {
             if (msgIdx == -1 || listIdx == -1) return false
             newObject[msgIdx] = message
             newObject[listIdx] = Collections.singletonList(userJid)
-            senderMethod.invoke(getActionUser(), *newObject)
+            senderMethod.isAccessible = true
+            senderMethod.invoke(actInst, *newObject)
             true
         } catch (e: Exception) {
             YukiLog.log(e)

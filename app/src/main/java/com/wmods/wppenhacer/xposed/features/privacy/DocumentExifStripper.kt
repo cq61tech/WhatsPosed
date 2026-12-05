@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.content.res.AssetFileDescriptor
+import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.widget.Toast
 import com.highcapable.kavaref.KavaRef.Companion.resolve
@@ -43,6 +45,7 @@ class DocumentExifStripper(classLoader: ClassLoader, preferences: SharedPreferen
 
         hookOpenInputStream()
         hookOpenFileDescriptor()
+        hookOpenAssetFileDescriptor()
     }
 
     private fun hookOpenInputStream() {
@@ -161,6 +164,93 @@ class DocumentExifStripper(classLoader: ClassLoader, preferences: SharedPreferen
         }
     }
 
+
+    private fun hookOpenAssetFileDescriptor() {
+        runCatching {
+            ContentResolver::class.java.resolve().firstMethod {
+                name = "openFileDescriptor"
+                parameters(Uri::class.java, String::class.java, CancellationSignal::class.java)
+            }.hook {
+                after {
+                    if (inHook.get() == true) return@after
+                    val uri = args.getOrNull(0) as? Uri ?: return@after
+                    val mode = args.getOrNull(1) as? String ?: return@after
+                    if (!mode.startsWith("r")) return@after
+                    val pfd = result as? ParcelFileDescriptor ?: return@after
+                    if (!isEligibleUri(uri)) return@after
+                    val clean = processPfd(pfd) ?: return@after
+                    runCatching { pfd.close() }
+                    result = clean
+                    notifyStripped()
+                }
+            }
+        }
+        runCatching {
+            ContentResolver::class.java.resolve().firstMethod {
+                name = "openAssetFileDescriptor"
+                parameters(Uri::class.java, String::class.java)
+            }.hook {
+                after {
+                    if (inHook.get() == true) return@after
+                    val uri = args.getOrNull(0) as? Uri ?: return@after
+                    val mode = args.getOrNull(1) as? String ?: return@after
+                    if (!mode.startsWith("r")) return@after
+                    val afd = result as? AssetFileDescriptor ?: return@after
+                    if (!isEligibleUri(uri)) return@after
+                    val pfd = afd.parcelFileDescriptor ?: return@after
+                    val clean = processPfd(pfd) ?: return@after
+                    runCatching { afd.close() }
+                    result = AssetFileDescriptor(clean, 0L, AssetFileDescriptor.UNKNOWN_LENGTH)
+                    notifyStripped()
+                }
+            }
+        }
+    }
+
+    private fun processPfd(pfd: ParcelFileDescriptor): ParcelFileDescriptor? {
+        val statSize = pfd.statSize
+        if (statSize in 0..32 || statSize > MAX_IMAGE_BYTES) return null
+        inHook.set(true)
+        return try {
+            val fis = FileInputStream(pfd.fileDescriptor)
+            val channel = fis.channel
+            val origPos = runCatching { channel.position() }.getOrDefault(0L)
+            val header = ByteArray(12)
+            val read = readFullyUpTo(fis, header)
+            if (read < 12 || !isSupportedImageHeader(header)) {
+                runCatching { channel.position(origPos) }
+                return null
+            }
+            val baos = ByteArrayOutputStream(if (statSize > 0) statSize.toInt() else 65536)
+            baos.write(header, 0, read)
+            val buf = ByteArray(16384)
+            var total = read
+            while (true) {
+                val n = fis.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > MAX_IMAGE_BYTES) {
+                    runCatching { channel.position(origPos) }
+                    return null
+                }
+                baos.write(buf, 0, n)
+            }
+            val cleaned = stripImageMetadata(baos.toByteArray())
+            if (cleaned == null) {
+                runCatching { channel.position(origPos) }
+                return null
+            }
+            createUnlinkedCleanPfd(cleaned).also {
+                if (it == null) runCatching { channel.position(origPos) }
+            }
+        } catch (t: Throwable) {
+            logDebug("DocumentExifStripper afd/pfd error", t)
+            null
+        } finally {
+            inHook.set(false)
+        }
+    }
+
     private fun createUnlinkedCleanPfd(data: ByteArray): ParcelFileDescriptor? {
         return runCatching {
             val dir = File(Utils.application.cacheDir, "wp_exif_clean")
@@ -176,7 +266,7 @@ class DocumentExifStripper(classLoader: ClassLoader, preferences: SharedPreferen
     private fun isEligibleUri(uri: Uri): Boolean {
         val scheme = uri.scheme?.lowercase() ?: return false
         val full = uri.toString().lowercase()
-        if (full.contains("thumbnail") || full.contains("whatsapp")) return false
+        if (full.contains("thumbnail")) return false
         if (scheme == "content") {
             val auth = uri.authority?.lowercase().orEmpty()
             if (auth.isEmpty()) return false

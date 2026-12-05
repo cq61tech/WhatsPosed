@@ -30,6 +30,36 @@ object FeatureCatalog {
 
         // General preferences.
         add(
+            catalog, context, "jumpscary_random_editor", R.string.jumpscary_random_title,
+            R.string.jumpscary_random_sum, SearchableFeature.Category.GENERAL,
+            SearchableFeature.FragmentType.ACTIVITY, "silly_thing",
+            "silly", "silly thing", "jumpscare", "jumpscary", "random", "sound", "kombo"
+        )
+        add(
+            catalog, context, "chat_stats", R.string.chat_stats_title,
+            R.string.chat_stats_sum, SearchableFeature.Category.GENERAL_CONVERSATION,
+            general, "general_conversation",
+            "stats", "xray", "röntgen", "istatistik", "sohbet"
+        )
+        add(
+            catalog, context, "download_sticker", R.string.download_sticker_title,
+            R.string.download_sticker_sum, SearchableFeature.Category.MEDIA,
+            media, null,
+            "sticker", "çıkartma", "indir", "kaydet", "png", "webp"
+        )
+        add(
+            catalog, context, "ghost_room", R.string.ghost_room_title,
+            R.string.ghost_room_sum, SearchableFeature.Category.PRIVACY,
+            privacy, null,
+            "ghost", "hayalet", "oda", "gizli", "şifreli", "encrypted"
+        )
+        add(
+            catalog, context, "strip_document_exif", R.string.strip_document_exif_title,
+            R.string.strip_document_exif_sum, SearchableFeature.Category.PRIVACY,
+            privacy, null,
+            "exif", "gps", "belge", "document", "metadata", "temizle"
+        )
+        add(
             catalog,
             context,
             "thememode",

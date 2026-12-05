@@ -81,6 +81,7 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
     private class GhostSession(
         val canonicalKey: String,
         @Volatile var sendJid: String,
+        var nativeJid: Any? = null,
         @Volatile var displayName: String
     ) {
         @Volatile var state: SessionState = SessionState.IDLE
@@ -316,66 +317,83 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
             ?: resolveDisplayName(canonicalKey)
 
         val session = getOrCreateSession(canonicalKey, rawJid, displayName)
+        session.nativeJid = userJid.phoneJid ?: userJid.userJid
         showObsidianDialog(activity, session)
     }
 
     private fun showObsidianDialog(activity: Activity, session: GhostSession) {
         activeDialog?.dismiss()
 
-        val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val dialog = Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.apply {
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
             addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            statusBarColor = Color.parseColor("#07090F")
-            navigationBarColor = Color.parseColor("#07090F")
+            statusBarColor = Color.BLACK
+            navigationBarColor = Color.BLACK
         }
 
         val dp = { v: Int -> Utils.dipToPixels(v) }
+        val resIdStatus = activity.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val fallbackTop = if (resIdStatus > 0) activity.resources.getDimensionPixelSize(resIdStatus) else dp(28)
+        val resIdNav = activity.resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        val fallbackBot = if (resIdNav > 0) activity.resources.getDimensionPixelSize(resIdNav) else dp(20)
+
+        val bgBlack = Color.BLACK
+        val surface = Color.parseColor("#0D0D0D")
+        val surfaceAlt = Color.parseColor("#161616")
+        val divider = Color.parseColor("#222222")
+        val txtPrimary = Color.parseColor("#F2F2F2")
+        val txtSecondary = Color.parseColor("#7A7A7A")
+
         val rootLayout = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(
-                    Color.parseColor("#07090F"),
-                    Color.parseColor("#0C101B"),
-                    Color.parseColor("#080A11")
+            setBackgroundColor(bgBlack)
+            setPadding(dp(16), fallbackTop + dp(14), dp(16), fallbackBot + dp(14))
+            setOnApplyWindowInsetsListener { v, insets ->
+                val topI: Int
+                val botI: Int
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    val sys = insets.getInsets(
+                        android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime()
+                    )
+                    topI = sys.top
+                    botI = sys.bottom
+                } else {
+                    @Suppress("DEPRECATION")
+                    topI = insets.systemWindowInsetTop
+                    @Suppress("DEPRECATION")
+                    botI = insets.systemWindowInsetBottom
+                }
+                v.setPadding(
+                    dp(16),
+                    maxOf(topI, fallbackTop) + dp(12),
+                    dp(16),
+                    maxOf(botI, fallbackBot) + dp(12)
                 )
-            )
-            setPadding(dp(14), dp(14), dp(14), dp(12))
+                insets
+            }
         }
 
-        // Top Obsidian Glass Header
-        val header = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            background = glassCard(
-                fillColor = Color.parseColor("#131826"),
-                strokeColor = Color.parseColor("#448B5CF6"),
-                radiusDp = 18
-            )
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
-
+        // Sade, sessiz ust bar (AMOLED siyah)
         val topRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(2), dp(2), dp(10))
         }
 
-        val pulseDot = View(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply {
-                marginEnd = dp(8)
+        val statusDot = View(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply {
+                marginEnd = dp(10)
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#A855F7"))
+                setColor(txtSecondary)
             }
-        }
-        val pulseAnim = ObjectAnimator.ofFloat(pulseDot, View.ALPHA, 0.35f, 1.0f).apply {
-            duration = 950L
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            start()
         }
 
         val titleCol = LinearLayout(activity).apply {
@@ -383,16 +401,16 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val titleTv = TextView(activity).apply {
-            text = "\u25C8 ${Utils.getString(R.string.ghost_room_title_short)} \u00B7 ${session.displayName}"
-            setTextColor(Color.parseColor("#F1F5F9"))
+            text = session.displayName
+            setTextColor(txtPrimary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
         }
         val statusTv = TextView(activity).apply {
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(txtSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            typeface = Typeface.MONOSPACE
+            typeface = Typeface.DEFAULT
         }
         titleCol.addView(titleTv)
         titleCol.addView(statusTv)
@@ -400,34 +418,34 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
         val closeBtn = createPillButton(
             activity,
             "\u2715",
-            fill = Color.parseColor("#1E2436"),
-            stroke = Color.parseColor("#4494A3B8"),
-            textColor = Color.parseColor("#CBD5E1")
+            fill = surface,
+            stroke = divider,
+            textColor = txtSecondary
         ) {
             burnAndClose(session, sendBurnSignal = session.aesKey != null)
         }
 
-        topRow.addView(pulseDot)
+        topRow.addView(statusDot)
         topRow.addView(titleCol)
         topRow.addView(closeBtn)
-        header.addView(topRow)
+        rootLayout.addView(topRow)
 
-        // Action Pills Row
+        // Kompakt islem satiri
         val actionsRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(10) }
+            ).apply { bottomMargin = dp(10) }
         }
 
         val signalBtn = createPillButton(
             activity,
             Utils.getString(R.string.ghost_room_send_signal),
-            fill = Color.parseColor("#241842"),
-            stroke = Color.parseColor("#888B5CF6"),
-            textColor = Color.parseColor("#DDD6FE")
+            fill = surface,
+            stroke = divider,
+            textColor = txtPrimary
         ) {
             initiateHandshake(session)
         }
@@ -435,9 +453,9 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
         val passBtn = createPillButton(
             activity,
             Utils.getString(R.string.ghost_room_passphrase),
-            fill = Color.parseColor("#112230"),
-            stroke = Color.parseColor("#7722D3EE"),
-            textColor = Color.parseColor("#A5F3FC")
+            fill = surface,
+            stroke = divider,
+            textColor = txtPrimary
         ) {
             promptPassphrase(activity, session)
         }
@@ -445,56 +463,57 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
         val burnBtn = createPillButton(
             activity,
             Utils.getString(R.string.ghost_room_burn_exit),
-            fill = Color.parseColor("#2E121B"),
-            stroke = Color.parseColor("#88F43F5E"),
-            textColor = Color.parseColor("#FDA4AF")
+            fill = surface,
+            stroke = divider,
+            textColor = Color.parseColor("#C95B5B")
         ) {
             burnAndClose(session, sendBurnSignal = session.aesKey != null)
         }
 
-        actionsRow.addView(signalBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        actionsRow.addView(passBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        actionsRow.addView(signalBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        actionsRow.addView(passBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         actionsRow.addView(burnBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(actionsRow)
+        rootLayout.addView(actionsRow)
 
-        rootLayout.addView(header)
+        // Ince ayirici cizgi
+        rootLayout.addView(View(activity).apply {
+            setBackgroundColor(divider)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1))
+        })
 
-        // Messages Scroll Area
+        // Mesaj alani (bosken sade siyah, yapay yazi yok)
         val scrollView = ScrollView(activity).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
                 1f
             ).apply {
-                topMargin = dp(10)
-                bottomMargin = dp(10)
+                topMargin = dp(8)
+                bottomMargin = dp(8)
             }
             isFillViewport = true
         }
         val messagesContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(2), dp(6), dp(2), dp(8))
+            setPadding(dp(2), dp(8), dp(2), dp(8))
         }
         scrollView.addView(messagesContainer)
         rootLayout.addView(scrollView)
 
-        // Input Bar
+        // Alt mesaj kutusu
         val inputRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = glassCard(
-                fillColor = Color.parseColor("#111623"),
-                strokeColor = Color.parseColor("#4422D3EE"),
-                radiusDp = 24
-            )
-            setPadding(dp(14), dp(6), dp(8), dp(6))
+            background = glassCard(fillColor = surface, strokeColor = divider, radiusDp = 22)
+            setPadding(dp(14), dp(5), dp(6), dp(5))
         }
 
         val inputEt = EditText(activity).apply {
             hint = Utils.getString(R.string.ghost_room_input_hint)
-            setHintTextColor(Color.parseColor("#64748B"))
-            setTextColor(Color.parseColor("#F8FAFC"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setHintTextColor(txtSecondary)
+            setTextColor(txtPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT
             background = null
             maxLines = 4
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -502,10 +521,10 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
 
         val sendBtn = createPillButton(
             activity,
-            "\u27A4",
-            fill = Color.parseColor("#6D28D9"),
-            stroke = Color.parseColor("#AA22D3EE"),
-            textColor = Color.WHITE
+            "\u2191",
+            fill = txtPrimary,
+            stroke = txtPrimary,
+            textColor = Color.BLACK
         ) {
             val plain = inputEt.text?.toString()?.trim().orEmpty()
             if (plain.isEmpty()) return@createPillButton
@@ -517,10 +536,10 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
             val encrypted = encryptAesGcm(key, plain) ?: return@createPillButton
             inputEt.setText("")
             val packet = TAG_MSG + encrypted
-            session.messages.add(GhostMessage(plain, fromMe = true, timestamp = System.currentTimeMillis(), animated = true))
+            session.messages.add(GhostMessage(plain, fromMe = true, timestamp = System.currentTimeMillis(), animated = false))
             activeRefreshCallback?.invoke()
             Utils.databaseExecutor.execute {
-                val ok = WppCore.sendRawMessageSilent(session.sendJid, packet)
+                val ok = WppCore.sendRawMessageSilent(session.sendJid, packet, session.nativeJid)
                 if (!ok) {
                     mainHandler.post {
                         Utils.showToast(Utils.getString(R.string.ghost_room_send_failed), Toast.LENGTH_SHORT)
@@ -533,127 +552,84 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
         inputRow.addView(sendBtn)
         rootLayout.addView(inputRow)
 
-        val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
 
         fun refreshUi() {
             val dotColor = when (session.state) {
-                SessionState.CONNECTED -> Color.parseColor("#22D3EE")
-                SessionState.PSK_ONLY -> Color.parseColor("#F59E0B")
-                SessionState.AWAITING_ACK -> Color.parseColor("#A855F7")
-                SessionState.IDLE -> Color.parseColor("#64748B")
+                SessionState.CONNECTED, SessionState.PSK_ONLY -> txtPrimary
+                SessionState.AWAITING_ACK -> Color.parseColor("#9A9A9A")
+                SessionState.IDLE -> Color.parseColor("#444444")
             }
-            (pulseDot.background as? GradientDrawable)?.setColor(dotColor)
+            (statusDot.background as? GradientDrawable)?.setColor(dotColor)
 
-            val lockSuffix = if (!session.passphrase.isNullOrEmpty()) " + PSK" else ""
             statusTv.text = when (session.state) {
-                SessionState.CONNECTED -> "${Utils.getString(R.string.ghost_room_status_connected)} \u00B7 AES-256-GCM$lockSuffix \u00B7 RAM"
-                SessionState.PSK_ONLY -> "${Utils.getString(R.string.ghost_room_status_psk)} \u00B7 AES-256-GCM \u00B7 RAM"
+                SessionState.CONNECTED -> Utils.getString(R.string.ghost_room_status_connected)
+                SessionState.PSK_ONLY -> Utils.getString(R.string.ghost_room_status_psk)
                 SessionState.AWAITING_ACK -> Utils.getString(R.string.ghost_room_status_waiting)
                 SessionState.IDLE -> Utils.getString(R.string.ghost_room_status_idle)
             }
-            statusTv.setTextColor(dotColor)
 
             messagesContainer.removeAllViews()
-            if (session.messages.isEmpty()) {
-                val emptyTv = TextView(activity).apply {
-                    text = Utils.getString(R.string.ghost_room_empty_banner)
-                    setTextColor(Color.parseColor("#64748B"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    typeface = Typeface.MONOSPACE
-                    gravity = Gravity.CENTER
-                    setPadding(dp(20), dp(48), dp(20), dp(20))
+            for (msg in session.messages) {
+                val row = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = if (msg.fromMe) Gravity.END else Gravity.START
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(6) }
                 }
-                messagesContainer.addView(emptyTv)
-            } else {
-                for (msg in session.messages) {
-                    val row = LinearLayout(activity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = if (msg.fromMe) Gravity.END else Gravity.START
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { bottomMargin = dp(8) }
-                    }
-                    val card = LinearLayout(activity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        background = glassCard(
-                            fillColor = if (msg.fromMe) Color.parseColor("#24193D") else Color.parseColor("#111D2B"),
-                            strokeColor = if (msg.fromMe) Color.parseColor("#668B5CF6") else Color.parseColor("#5522D3EE"),
-                            radiusDp = 16
-                        )
-                        setPadding(dp(12), dp(9), dp(12), dp(8))
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        )
-                    }
-                    val bodyTv = TextView(activity).apply {
-                        setTextColor(Color.parseColor("#F1F5F9"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                        maxWidth = dp(280)
-                    }
-                    if (!msg.animated && !msg.fromMe) {
-                        msg.animated = true
-                        animateCipherReveal(bodyTv, msg.text)
-                    } else {
-                        bodyTv.text = msg.text
-                    }
-                    val metaTv = TextView(activity).apply {
-                        text = "${if (msg.fromMe) Utils.getString(R.string.reaction_history_you) else session.displayName} \u00B7 ${timeFmt.format(Date(msg.timestamp))}"
-                        setTextColor(Color.parseColor("#64748B"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                        typeface = Typeface.MONOSPACE
-                        gravity = Gravity.END
-                        setPadding(0, dp(4), 0, 0)
-                    }
-                    card.addView(bodyTv)
-                    card.addView(metaTv)
-                    row.addView(card)
-                    messagesContainer.addView(row)
+                val bubble = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = glassCard(
+                        fillColor = if (msg.fromMe) surfaceAlt else surface,
+                        strokeColor = divider,
+                        radiusDp = 14
+                    )
+                    setPadding(dp(12), dp(8), dp(12), dp(6))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
                 }
+                val bodyTv = TextView(activity).apply {
+                    text = msg.text
+                    setTextColor(txtPrimary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    typeface = Typeface.DEFAULT
+                    maxWidth = (activity.resources.displayMetrics.widthPixels * 0.72f).toInt()
+                }
+                val metaTv = TextView(activity).apply {
+                    text = timeFmt.format(Date(msg.timestamp))
+                    setTextColor(txtSecondary)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                    gravity = Gravity.END
+                    setPadding(0, dp(2), 0, 0)
+                }
+                bubble.addView(bodyTv)
+                bubble.addView(metaTv)
+                row.addView(bubble)
+                messagesContainer.addView(row)
             }
             scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
         }
 
-        dialog.setContentView(rootLayout)
+        activeChatKey = session.canonicalKey
+        activeDialog = dialog
+        activeRefreshCallback = { refreshUi() }
+
         dialog.setOnDismissListener {
-            pulseAnim.cancel()
             if (activeDialog === dialog) {
                 activeDialog = null
                 activeChatKey = null
                 activeRefreshCallback = null
             }
-            // Cikis yapildigi an oturumu RAM'den temizle (iz birakma)
-            if (session.state != SessionState.AWAITING_ACK) {
-                sessions.remove(session.canonicalKey)
-                session.wipe()
-            }
         }
 
-        activeDialog = dialog
-        activeChatKey = session.canonicalKey
-        activeRefreshCallback = { refreshUi() }
+        dialog.setContentView(rootLayout)
         refreshUi()
         dialog.show()
-    }
-
-    private fun initiateHandshake(session: GhostSession) {
-        val kp = generateEcdhKeyPair() ?: return
-        session.localKeyPair = kp
-        session.ecdhSecret = null
-        session.state = SessionState.AWAITING_ACK
-        val helloPacket = TAG_HELLO + Base64.encodeToString(kp.public.encoded, B64_FLAGS)
-        activeRefreshCallback?.invoke()
-        Utils.databaseExecutor.execute {
-            val ok = WppCore.sendRawMessageSilent(session.sendJid, helloPacket)
-            mainHandler.post {
-                if (ok) {
-                    Utils.showToast(Utils.getString(R.string.ghost_room_signal_sent), Toast.LENGTH_SHORT)
-                } else {
-                    Utils.showToast(Utils.getString(R.string.ghost_room_send_failed), Toast.LENGTH_SHORT)
-                }
-            }
-        }
+        rootLayout.requestApplyInsets()
     }
 
     private fun promptPassphrase(activity: Activity, session: GhostSession) {
@@ -686,7 +662,7 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
         session.wipe()
         if (sendBurnSignal) {
             Utils.databaseExecutor.execute {
-                WppCore.sendRawMessageSilent(targetJid, TAG_BURN)
+                WppCore.sendRawMessageSilent(targetJid, TAG_BURN, session.nativeJid)
             }
         }
         activeDialog?.dismiss()
@@ -730,7 +706,7 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
             text = label
             setTextColor(textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
             background = glassCard(fill, stroke, 14)
             setPadding(dp(10), dp(8), dp(10), dp(8))

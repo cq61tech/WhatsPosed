@@ -16,6 +16,8 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
+import android.widget.FrameLayout
+import android.graphics.Bitmap
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -139,21 +141,39 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                     val activity = WppCore.getCurrentActivity() ?: activityOf(contentView.context) ?: return@after
                     val palette = resolvePalette(activity, config)
 
-                    // 1) Sohbet arka planina gercek Gaussian Blur + yumusak karartma uygula
-                    val convRoot = activity.findViewById<View>(android.R.id.content)
+                    val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content)
+                    val blurTarget = contentRoot?.getChildAt(0)
                     val actionModeBar = activity.findViewById<View>(Utils.getID("action_mode_bar", "id"))
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && convRoot != null) {
+
+                    // Blur uygulamadan ONCE secili mesaj balonunun net goruntusunu cek
+                    val focusOverlay = runCatching {
+                        if (contentRoot != null) buildSharpSelectedMessageOverlay(activity, contentRoot) else null
+                    }.getOrNull()
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurTarget != null) {
                         runCatching {
-                            convRoot.setRenderEffect(
-                                RenderEffect.createBlurEffect(22f, 22f, Shader.TileMode.CLAMP)
+                            blurTarget.setRenderEffect(
+                                RenderEffect.createBlurEffect(20f, 20f, Shader.TileMode.CLAMP)
                             )
                         }
                     }
-                    actionModeBar?.animate()?.alpha(0f)?.setDuration(140L)?.start()
+                    if (focusOverlay != null && contentRoot != null) {
+                        contentRoot.addView(
+                            focusOverlay,
+                            ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                    }
+                    actionModeBar?.animate()?.alpha(0f)?.setDuration(130L)?.start()
 
                     popup.setOnDismissListener {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && convRoot != null) {
-                            runCatching { convRoot.setRenderEffect(null) }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurTarget != null) {
+                            runCatching { blurTarget.setRenderEffect(null) }
+                        }
+                        if (focusOverlay != null && contentRoot != null) {
+                            runCatching { contentRoot.removeView(focusOverlay) }
                         }
                         actionModeBar?.apply {
                             animate().cancel()
@@ -161,15 +181,65 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                         }
                     }
 
-                    // 2) Popup icerigini Liquid Glass olarak sekillendir
-                    contentView.post {
+                    // Popup icerigini Liquid Glass olarak sekillendir
+                    val latestRoot = popup.contentView as? ViewGroup ?: contentView
+                    latestRoot.post {
                         runCatching {
-                            styleIos27ContextMenuContent(contentView, palette)
+                            val currentRoot = popup.contentView as? ViewGroup ?: latestRoot
+                            styleIos27ContextMenuContent(currentRoot, palette)
                         }
                     }
                 }
             }
         }.onFailure { logDebug(it) }
+    }
+
+    private fun buildSharpSelectedMessageOverlay(activity: Activity, contentRoot: ViewGroup): View? {
+        val list = activity.findViewById<View>(android.R.id.list) as? ViewGroup ?: return null
+        var selectedRow: View? = null
+        for (i in 0 until list.childCount) {
+            val child = list.getChildAt(i)
+            if (child.isActivated || child.isSelected) {
+                selectedRow = child
+                break
+            }
+        }
+        val row = selectedRow ?: return null
+        if (row.width <= 0 || row.height <= 0) return null
+
+        val bmp = Bitmap.createBitmap(row.width, row.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        row.draw(canvas)
+
+        val rootLoc = IntArray(2)
+        val rowLoc = IntArray(2)
+        contentRoot.getLocationInWindow(rootLoc)
+        row.getLocationInWindow(rowLoc)
+
+        val overlay = FrameLayout(activity).apply {
+            tag = "wp_ios27_sharp_msg_overlay"
+            setBackgroundColor(Color.argb(72, 0, 0, 0))
+            isClickable = false
+            isFocusable = false
+        }
+        val iv = ImageView(activity).apply {
+            setImageBitmap(bmp)
+            layoutParams = FrameLayout.LayoutParams(row.width, row.height).apply {
+                leftMargin = (rowLoc[0] - rootLoc[0]).coerceAtLeast(0)
+                topMargin = (rowLoc[1] - rootLoc[1]).coerceAtLeast(0)
+            }
+            elevation = dp(activity, 12f).toFloat()
+            scaleX = 0.97f
+            scaleY = 0.97f
+            animate()
+                .scaleX(1.02f)
+                .scaleY(1.02f)
+                .setDuration(190L)
+                .setInterpolator(OvershootInterpolator(1.06f))
+                .start()
+        }
+        overlay.addView(iv)
+        return overlay
     }
 
     private fun styleIos27ContextMenuContent(root: ViewGroup, palette: IosPalette) {
@@ -178,21 +248,10 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         val trayId = Utils.getID("reactions_tray_layout", "id")
         val tray = if (trayId > 0) root.findViewById<View>(trayId) else null
         if (tray != null) {
-            // Ic ice cam cerceveleri temizle, yalnizca ana hap kapsayicisina temiz cam ver
-            if (tray is ViewGroup) {
-                for (i in 0 until tray.childCount) {
-                    val c = tray.getChildAt(i)
-                    val cTag = c.tag?.toString().orEmpty()
-                    if (!cTag.startsWith("wp_ios27_")) {
-                        c.background = null
-                    }
-                }
-            }
             applyGlassSheet(tray, palette, 28f, topOnly = false)
             animateIosSpringIn(tray)
         }
 
-        // Acilir menuyu (MessageSelectionDropDownRecyclerView veya menu listesi) bul ve Liquid Glass kart yap
         val menuCards = mutableListOf<View>()
         findContextMenuCards(root, tray, menuCards)
         val dangerColor = if (palette.dark) 0xFFFF453A.toInt() else 0xFFFF3B30.toInt()
@@ -260,6 +319,34 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             }
         }
         return false
+    }
+
+    private fun centerSelectedMessageInList(activity: Activity) {
+        val list = activity.findViewById<View>(android.R.id.list) as? ViewGroup ?: return
+        var selectedRow: View? = null
+        for (i in 0 until list.childCount) {
+            val child = list.getChildAt(i)
+            if (child.isActivated || child.isSelected) {
+                selectedRow = child
+                break
+            }
+        }
+        val row = selectedRow ?: return
+        val listLoc = IntArray(2)
+        val rowLoc = IntArray(2)
+        list.getLocationInWindow(listLoc)
+        row.getLocationInWindow(rowLoc)
+        val rowCenterY = rowLoc[1] + row.height / 2
+        val targetCenterY = (activity.resources.displayMetrics.heightPixels * 0.42f).toInt()
+        val deltaY = rowCenterY - targetCenterY
+        if (kotlin.math.abs(deltaY) < dp(activity, 24f)) return
+        when (list) {
+            is android.widget.AbsListView -> list.smoothScrollBy(deltaY, 220)
+            else -> runCatching {
+                list.javaClass.getMethod("smoothScrollBy", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                    .invoke(list, 0, deltaY)
+            }
+        }
     }
 
     private fun animateIosSpringIn(view: View) {

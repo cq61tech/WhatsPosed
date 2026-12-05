@@ -91,13 +91,91 @@ class ContextMenuActionProvider(
 
                 val isIos27 = ThemeCoordinator.isIos27(xprefs)
                 if (isIos27) {
-                    // iOS 27: Tepki hapini bozmadan, kompakt yatay cam aksiyon seridini altina duzgun boslukla yerlestir
+                    // iOS 27: Tepki tepsisine HIC dokunma! Popup icerigini dikey bir sarmalayiciya alip
+                    // aksiyon ciplerini en altta ayri ve cakismasiz cam serit olarak goster.
                     val dp = { v: Float -> Utils.dipToPixels(v) }
-                    val parent = layout.parent as? ViewGroup
-                    val targetHost = if (parent is LinearLayout && parent.orientation == LinearLayout.VERTICAL) {
-                        parent
-                    } else {
-                        layout.orientation = LinearLayout.VERTICAL
+                    val row = LinearLayout(viewGroup.context).apply {
+                        tag = "wp_ios27_ctx_actions_row"
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
+                    }
+                    val dark = (activity.resources.configuration.uiMode and
+                        android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                        android.content.res.Configuration.UI_MODE_NIGHT_YES
+                    val pillFill = if (dark) 0xD9222429.toInt() else 0xF0FFFFFF.toInt()
+                    val pillStroke = if (dark) 0x3DFFFFFF else 0x24000000
+                    val pillText = if (dark) Color.WHITE else Color.BLACK
+
+                    for (action in actions) {
+                        val chip = TextView(viewGroup.context).apply {
+                            tag = "wp_ios27_ctx_chip"
+                            text = action.title
+                            setTextColor(pillText)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            gravity = Gravity.CENTER
+                            setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
+                            background = GradientDrawable().apply {
+                                shape = GradientDrawable.RECTANGLE
+                                cornerRadius = dp(18f).toFloat()
+                                setColor(pillFill)
+                                setStroke(dp(1f).coerceAtLeast(1), pillStroke)
+                            }
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                marginEnd = dp(6f)
+                            }
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener {
+                                if (action.autoDismiss) {
+                                    runCatching { mainPopupWindow.dismiss() }
+                                }
+                                action.onClick()
+                            }
+                        }
+                        row.addView(chip)
+                    }
+
+                    val hScroll = HorizontalScrollView(viewGroup.context).apply {
+                        tag = "wp_ios27_ctx_scroll"
+                        isHorizontalScrollBarEnabled = false
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            topMargin = dp(8f)
+                            gravity = Gravity.CENTER_HORIZONTAL
+                        }
+                        addView(row)
+                    }
+
+                    val wrapper = LinearLayout(viewGroup.context).apply {
+                        tag = "wp_ios27_popup_wrapper"
+                        orientation = LinearLayout.VERTICAL
+                        clipChildren = false
+                        clipToPadding = false
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                    }
+                    (viewGroup.parent as? ViewGroup)?.removeView(viewGroup)
+                    wrapper.addView(
+                        viewGroup,
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                    )
+                    wrapper.addView(hScroll)
+                    mainPopupWindow.contentView = wrapper
+                    return@after
+                }
+
+                layout.orientation = LinearLayout.VERTICAL
                         val parentItems = layout.children.toList()
                         layout.removeAllViews()
                         val emojiRow = LinearLayout(viewGroup.context).apply {

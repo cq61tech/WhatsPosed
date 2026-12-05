@@ -17,6 +17,13 @@
         app:iconSpaceReserved="false"
         app:title="@string/conversation" />
 
+    <Preference
+        app:fragment="com.wmods.wppenhacer.ui.fragments.GeneralFragment$SillyThingPreference"
+        app:iconSpaceReserved="false"
+        app:key="silly_thing"
+        app:summary="@string/silly_thing_sum"
+        app:title="@string/silly_thing_title" />
+
     <PreferenceCategory
         app:iconSpaceReserved="false"
         app:title="@string/status">

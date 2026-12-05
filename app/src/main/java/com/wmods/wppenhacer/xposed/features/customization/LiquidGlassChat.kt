@@ -290,16 +290,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     )
                 }
             }
-            attachDynamicTopOffsetGuard(
-                activity = activity,
-                holder = holder,
-                topLca = topLca,
-                toolbar = toolbar,
-                topAnchor = topAnchor,
-                topBranch = topBranch,
-                listBranch = listBranch,
-                list = list
-            )
+
         } else if (topAnchor != null) {
             topAnchor.setBackgroundColor(Color.TRANSPARENT)
             topAnchor.translationZ = dpf(activity, 32f)
@@ -310,6 +301,21 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         topBranch?.let { topExcluded.add(it) }
         topAnchor?.let { topExcluded.add(it) }
         toolbar?.let { topExcluded.add(it) }
+        if (topLca != null && topBranch != null && listBranch != null && topBranch !== listBranch) {
+            attachDynamicTopOffsetGuard(
+                activity = activity,
+                holder = holder,
+                topLca = topLca,
+                toolbar = toolbar,
+                topAnchor = topAnchor,
+                topBranch = topBranch,
+                listBranch = listBranch,
+                list = list,
+                sharedBackdrop = sharedBackdrop,
+                topExcluded = topExcluded,
+                dark = dark
+            )
+        }
 
         // --- TOP BAR: sleeker 41dp floating pills with wide contact name room ---
         val sleekTopH = dp(activity, 44f)
@@ -628,11 +634,17 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         topAnchor: View?,
         topBranch: View,
         listBranch: View,
-        list: View?
+        list: View?,
+        sharedBackdrop: ViewGroup,
+        topExcluded: MutableSet<View>,
+        dark: Boolean
     ) {
         val syncRunnable = Runnable {
             runCatching {
-                syncTopOffsetsAndBanners(activity, topLca, toolbar, topAnchor, topBranch, listBranch, list)
+                syncTopOffsetsAndBanners(
+                    activity, holder, topLca, toolbar, topAnchor, topBranch, listBranch, list,
+                    sharedBackdrop, topExcluded, dark
+                )
             }
         }
         topBranch.post(syncRunnable)
@@ -669,12 +681,16 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
 
     private fun syncTopOffsetsAndBanners(
         activity: Activity,
+        holder: ChatGlassHolder,
         topLca: ViewGroup,
         toolbar: ViewGroup?,
         topAnchor: View?,
         topBranch: View,
         listBranch: View,
-        list: View?
+        list: View?,
+        sharedBackdrop: ViewGroup,
+        topExcluded: MutableSet<View>,
+        dark: Boolean
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         val barView = toolbar?.takeIf { it.height > 0 } ?: topAnchor?.takeIf { it.height > 0 } ?: topBranch
@@ -706,6 +722,29 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             if (banner.translationZ < dpf(activity, 20f)) {
                 banner.translationZ = dpf(activity, 20f)
             }
+            // Siyah AMOLED pin seridini gercek Liquid Glass adasina cevir
+            fun clearBgDeep(v: View, depth: Int) {
+                if (depth > 4) return
+                v.background = null
+                v.backgroundTintList = null
+                if (v is ViewGroup) {
+                    for (i in 0 until v.childCount) clearBgDeep(v.getChildAt(i), depth + 1)
+                }
+            }
+            clearBgDeep(banner, 0)
+            setHorizontalMargins(banner, dp(activity, 10f), dp(activity, 10f))
+            styleIsland(
+                activity = activity,
+                view = banner,
+                backdropRoot = sharedBackdrop,
+                excludeSet = topExcluded,
+                holder = holder,
+                isCircle = false,
+                dark = dark,
+                radiusDp = 18f,
+                padHDp = 10f,
+                padVDp = 6f
+            )
             cursorY += banner.height + gapPx
             totalBannerH += banner.height + gapPx
         }
@@ -733,18 +772,42 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         val out = mutableListOf<View>()
         val seen = Collections.newSetFromMap(IdentityHashMap<View, Boolean>())
 
+        fun hasTextDescendant(v: View, depth: Int): Boolean {
+            if (depth > 4) return false
+            if (v is android.widget.TextView && !v.text.isNullOrBlank()) return true
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    if (hasTextDescendant(v.getChildAt(i), depth + 1)) return true
+                }
+            }
+            return false
+        }
+
         fun isBannerCandidate(v: View): Boolean {
             if (v === topBranch || v === list || v.visibility != View.VISIBLE) return false
-            if (v.height <= 0 || v.height > dp(v.context as? Activity ?: return false, 120f)) return false
+            val act = v.context as? Activity ?: return false
+            val h = v.height
+            if (h < dp(act, 26f) || h > dp(act, 115f)) return false
             val id = v.id
-            if (id == View.NO_ID || id <= 0) return false
-            val name = runCatching { v.resources.getResourceEntryName(id) }.getOrDefault("").lowercase()
-            return name.contains("pinned") ||
+            val name = if (id != View.NO_ID && id > 0) {
+                runCatching { v.resources.getResourceEntryName(id) }.getOrDefault("").lowercase()
+            } else ""
+            if (name.contains("pinned") ||
                 name.contains("pin_in_chat") ||
+                name.contains("pin_") ||
                 name.contains("banner") ||
                 name.contains("announcement") ||
                 name.contains("ephemeral") ||
                 name.contains("conversation_header")
+            ) return true
+
+            // Geometrik fallback: ekranin ust bolgesinde, tam genislikli, metin iceren ust serit
+            val screenW = act.resources.displayMetrics.widthPixels
+            val loc = IntArray(2)
+            v.getLocationInWindow(loc)
+            val nearTop = loc[1] in dp(act, 32f)..dp(act, 240f)
+            val fullWidth = v.width >= (screenW * 0.80f).toInt()
+            return nearTop && fullWidth && v is ViewGroup && hasTextDescendant(v, 0)
         }
 
         fun scanContainer(container: ViewGroup, depth: Int) {

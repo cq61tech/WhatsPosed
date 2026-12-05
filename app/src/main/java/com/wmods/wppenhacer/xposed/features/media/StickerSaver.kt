@@ -46,9 +46,40 @@ class StickerSaver(classLoader: ClassLoader, preferences: SharedPreferences) :
         hookStickerInfoBottomSheet()
     }
 
+    private fun isStickerMessage(fMessage: FMessageWpp): Boolean {
+        val mt = fMessage.mediaType
+        if (mt == MEDIA_TYPE_STICKER || mt == 105) return true
+        val file = runCatching { fMessage.mediaFile }.getOrNull()
+        if (file != null) {
+            val ext = file.extension.lowercase()
+            val path = file.absolutePath.lowercase()
+            if (ext == "webp" || path.contains("sticker")) return true
+        }
+        val obj = fMessage.fmessage
+        val clsName = obj.javaClass.name.lowercase()
+        if (clsName.contains("sticker")) return true
+        // Alan taramasi (yeni WA surumlerinde sticker MIME / webp izi)
+        var c: Class<*>? = obj.javaClass
+        var depth = 0
+        while (c != null && depth < 3) {
+            for (f in c.declaredFields) {
+                if (f.type == String::class.java) {
+                    runCatching {
+                        f.isAccessible = true
+                        val s = (f.get(obj) as? String)?.lowercase().orEmpty()
+                        if (s == "image/webp" || s.contains("sticker")) return true
+                    }
+                }
+            }
+            c = c.superclass
+            depth++
+        }
+        return false
+    }
+
     private fun registerLongPressAction() {
         ContextMenuActionProvider.register { _, _, fMessage ->
-            if (fMessage.mediaType != MEDIA_TYPE_STICKER) return@register null
+            if (!isStickerMessage(fMessage)) return@register null
             ContextMenuActionProvider.ContextMenuAction(
                 title = Utils.getString(R.string.save_sticker_action),
                 icon = R.drawable.download
@@ -80,7 +111,7 @@ class StickerSaver(classLoader: ClassLoader, preferences: SharedPreferences) :
     private fun tryInjectSheetButton(dialog: Dialog, decor: ViewGroup) {
         if (decor.findViewWithTag<View>(TAG_SAVE_STICKER_BTN) != null) return
 
-        val sheet = findViewByResName(decor, "design_bottom_sheet") as? ViewGroup ?: return
+        val sheet = (findViewByResName(decor, "design_bottom_sheet") as? ViewGroup) ?: decor
         val stickerImg = findStickerPreviewImage(sheet) ?: return
         val actionContainer = findSheetActionContainer(sheet) ?: return
 
@@ -143,7 +174,8 @@ class StickerSaver(classLoader: ClassLoader, preferences: SharedPreferences) :
         val hasStickerMarker = findViewByResName(root, "sticker_info_container") != null ||
             findViewByResName(root, "sticker_info_title") != null ||
             findViewByResName(root, "add_to_favorites_button") != null ||
-            findViewByResName(root, "view_more_stickers_button") != null
+            findViewByResName(root, "view_more_stickers_button") != null ||
+            containsStickerSheetText(root)
         if (!hasStickerMarker) return null
 
         val queue = ArrayDeque<View>()
@@ -207,6 +239,29 @@ class StickerSaver(classLoader: ClassLoader, preferences: SharedPreferences) :
             }
         }
         return null
+    }
+
+    private fun containsStickerSheetText(root: ViewGroup): Boolean {
+        val queue = ArrayDeque<View>()
+        queue.add(root)
+        var hits = 0
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            if (cur is TextView) {
+                val t = cur.text?.toString()?.lowercase().orEmpty()
+                if (t.contains("favori") || t.contains("favorite") ||
+                    t.contains("çıkartma") || t.contains("sticker") ||
+                    t.contains("paketi") || t.contains("pack")
+                ) {
+                    hits++
+                    if (hits >= 1) return true
+                }
+            }
+            if (cur is ViewGroup) {
+                for (i in 0 until cur.childCount) queue.add(cur.getChildAt(i))
+            }
+        }
+        return false
     }
 
     private fun findFirstTextView(root: ViewGroup): TextView? {

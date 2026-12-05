@@ -1,5 +1,6 @@
 package com.wmods.wppenhacer.ui.fragments
 
+import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Typeface
 import android.os.Bundle
@@ -20,6 +21,7 @@ import com.wmods.wppenhacer.xposed.features.general.WhatsAppPlusSpoof
 import rikka.material.preference.MaterialSwitchPreference
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wmods.wppenhacer.R
+import com.wmods.wppenhacer.activities.JumpscaryRandomActivity
 import com.wmods.wppenhacer.ui.fragments.base.BaseFragment
 import com.wmods.wppenhacer.ui.fragments.base.BasePreferenceFragment
 import com.wmods.wppenhacer.utils.StickerRestore
@@ -50,6 +52,18 @@ class GeneralFragment : BaseFragment() {
             activityIntent.removeExtra("scroll_to_preference")
         }
         return root
+    }
+
+    class SillyThingPreference : BasePreferenceFragment() {
+        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+            super.onCreatePreferences(savedInstanceState, rootKey)
+            setPreferencesFromResource(R.xml.preference_general_silly_thing, rootKey)
+            setDisplayHomeAsUpEnabled(true)
+            findPreference<Preference>("jumpscary_random_editor")?.setOnPreferenceClickListener {
+                startActivity(Intent(requireContext(), JumpscaryRandomActivity::class.java))
+                true
+            }
+        }
     }
 
     class GeneralPreferenceFragment : BasePreferenceFragment() {

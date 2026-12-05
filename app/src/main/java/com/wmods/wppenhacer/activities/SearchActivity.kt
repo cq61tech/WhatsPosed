@@ -84,7 +84,13 @@ class SearchActivity : BaseActivity(), SearchAdapter.OnFeatureClickListener {
     }
 
     override fun onFeatureClick(feature: SearchableFeature) {
-        if (feature.fragmentType == SearchableFeature.FragmentType.ACTIVITY) return
+        if (feature.fragmentType == SearchableFeature.FragmentType.ACTIVITY) {
+            if (feature.key == "jumpscary_random_editor") {
+                startActivity(Intent(this, JumpscaryRandomActivity::class.java))
+                finish()
+            }
+            return
+        }
 
         val intent = Intent(this, MainActivity::class.java).apply {
             putExtra("navigate_to_fragment", feature.fragmentType.position)
