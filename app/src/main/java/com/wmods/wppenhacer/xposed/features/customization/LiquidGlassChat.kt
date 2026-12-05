@@ -747,32 +747,67 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             if (banner.translationZ < dpf(activity, 20f)) {
                 banner.translationZ = dpf(activity, 20f)
             }
-            // Sifir real-time blur: hafif, kasmayan statik buzlu gri-beyaz cam hapi (tek sefer uygulanir)
-            if (banner.tag != "wp_lg_static_pin") {
-                banner.tag = "wp_lg_static_pin"
-                fun clearBgDeep(v: View, depth: Int) {
+            // Sifir real-time blur: ince 38dp tam-oval, ortasi gri etrafi buzlu beyaz cam hapi
+            if (banner.tag != "wp_lg_static_pin_v2") {
+                banner.tag = "wp_lg_static_pin_v2"
+                val pillH = dp(activity, 38f)
+                val maxIconPx = dp(activity, 18f)
+                fun slimAndClearDeep(v: View, depth: Int) {
                     if (depth > 4) return
                     v.background = null
                     v.backgroundTintList = null
+                    v.minimumHeight = 0
+                    if (depth > 0) {
+                        v.setPadding(v.paddingLeft, 0, v.paddingRight, 0)
+                        (v.layoutParams as? ViewGroup.MarginLayoutParams)?.let { mlp ->
+                            if (mlp.topMargin != 0 || mlp.bottomMargin != 0) {
+                                mlp.topMargin = 0
+                                mlp.bottomMargin = 0
+                                v.layoutParams = mlp
+                            }
+                        }
+                    }
+                    if (v is LinearLayout) {
+                        v.gravity = Gravity.CENTER_VERTICAL
+                    } else if (v is TextView) {
+                        if (v.textSize > dpf(activity, 13.5f)) {
+                            v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        }
+                        v.includeFontPadding = false
+                        v.maxLines = 1
+                        v.ellipsize = TextUtils.TruncateAt.END
+                    } else if (v is ImageView && depth > 0) {
+                        val ilp = v.layoutParams
+                        if (ilp != null && (ilp.width > maxIconPx || ilp.height > maxIconPx)) {
+                            ilp.width = maxIconPx
+                            ilp.height = maxIconPx
+                            v.layoutParams = ilp
+                        }
+                    }
                     if (v is ViewGroup) {
-                        for (i in 0 until v.childCount) clearBgDeep(v.getChildAt(i), depth + 1)
+                        for (i in 0 until v.childCount) slimAndClearDeep(v.getChildAt(i), depth + 1)
                     }
                 }
-                clearBgDeep(banner, 0)
-                setHorizontalMargins(banner, dp(activity, 10f), dp(activity, 10f))
-                banner.setPadding(dp(activity, 12f), dp(activity, 7f), dp(activity, 12f), dp(activity, 7f))
-                val rPx = dpf(activity, 18f)
-                banner.background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = rPx
-                    setColor(if (dark) Color.argb(196, 38, 43, 50) else Color.argb(215, 236, 240, 244))
-                    setStroke(dp(activity, 1.1f).coerceAtLeast(1), if (dark) Color.argb(92, 255, 255, 255) else Color.argb(140, 255, 255, 255))
+                slimAndClearDeep(banner, 0)
+                banner.layoutParams?.let { lp ->
+                    lp.height = pillH
+                    if (lp is ViewGroup.MarginLayoutParams) {
+                        lp.marginStart = dp(activity, 16f)
+                        lp.marginEnd = dp(activity, 16f)
+                    }
+                    banner.layoutParams = lp
                 }
-                banner.elevation = dpf(activity, 4f)
+                banner.setPadding(dp(activity, 14f), 0, dp(activity, 14f), 0)
+                banner.background = StaticFrostedPillDrawable(
+                    dark = dark,
+                    density = activity.resources.displayMetrics.density
+                )
+                banner.elevation = dpf(activity, 5f)
                 banner.outlineProvider = object : ViewOutlineProvider() {
                     override fun getOutline(v: View, outline: Outline) {
                         if (v.width > 0 && v.height > 0) {
-                            outline.setRoundRect(0, 0, v.width, v.height, min(rPx, min(v.width, v.height) / 2f))
+                            val r = min(v.width, v.height) / 2f
+                            outline.setRoundRect(0, 0, v.width, v.height, r)
                         }
                     }
                 }
@@ -1655,6 +1690,119 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
 
         override fun setColorFilter(colorFilter: ColorFilter?) {
             backdropPaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private class StaticFrostedPillDrawable(
+        private val dark: Boolean,
+        private val density: Float
+    ) : Drawable() {
+        private val rect = RectF()
+        private val clipPath = android.graphics.Path()
+        private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (dark) Color.argb(176, 24, 30, 38) else Color.argb(198, 232, 238, 245)
+        }
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val bottomSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.25f * density
+        }
+        private var lastW = 0
+        private var lastH = 0
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.width() <= 0 || b.height() <= 0) return
+            rect.set(b)
+            val rad = min(rect.width(), rect.height()) * 0.5f
+
+            if (b.width() != lastW || b.height() != lastH) {
+                lastW = b.width()
+                lastH = b.height()
+                clipPath.reset()
+                clipPath.addRoundRect(rect, rad, rad, android.graphics.Path.Direction.CW)
+
+                sheenPaint.shader = LinearGradient(
+                    0f, rect.top, 0f, rect.top + rect.height() * 0.48f,
+                    if (dark) 0x3AFFFFFF else 0x72FFFFFF,
+                    0x00FFFFFF,
+                    Shader.TileMode.CLAMP
+                )
+                bottomSheenPaint.shader = LinearGradient(
+                    0f, rect.bottom, 0f, rect.bottom - rect.height() * 0.42f,
+                    if (dark) 0x2AFFFFFF else 0x52FFFFFF,
+                    0x00FFFFFF,
+                    Shader.TileMode.CLAMP
+                )
+                edgePaint.shader = LinearGradient(
+                    0f, rect.top, 0f, rect.bottom,
+                    intArrayOf(
+                        if (dark) 0x8CFFFFFF.toInt() else 0xCCFFFFFF.toInt(),
+                        if (dark) 0x2EFFFFFF else 0x55FFFFFF,
+                        if (dark) 0x6AFFFFFF else 0xAAFFFFFF.toInt()
+                    ),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+
+            canvas.save()
+            canvas.clipPath(clipPath)
+
+            // 1) Ortasi koyu gri yari saydam cam dolgu
+            canvas.drawRoundRect(rect, rad, rad, basePaint)
+
+            // 2) Etrafinda ice dogru yumusakca sonen buzlu beyaz cam halesi (sifir blur/bitmap maliyeti)
+            val glowSteps = if (dark) {
+                arrayOf(
+                    13f to 8,
+                    10f to 11,
+                    7.5f to 15,
+                    5.2f to 20,
+                    3.2f to 28,
+                    1.6f to 40
+                )
+            } else {
+                arrayOf(
+                    13f to 14,
+                    10f to 18,
+                    7.5f to 24,
+                    5.2f to 32,
+                    3.2f to 42,
+                    1.6f to 58
+                )
+            }
+            for ((dpW, alpha) in glowSteps) {
+                glowPaint.strokeWidth = dpW * density
+                glowPaint.color = Color.argb(alpha, 255, 255, 255)
+                canvas.drawRoundRect(rect, rad, rad, glowPaint)
+            }
+
+            // 3) Ust ve alt cam parlama seritleri
+            canvas.drawRoundRect(rect, rad, rad, sheenPaint)
+            canvas.drawRoundRect(rect, rad, rad, bottomSheenPaint)
+            canvas.restore()
+
+            // 4) Keskin dis cam kenar cizgisi
+            val inset = edgePaint.strokeWidth * 0.5f
+            val er = RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
+            canvas.drawRoundRect(er, rad, rad, edgePaint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            basePaint.alpha = alpha
+            edgePaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            basePaint.colorFilter = colorFilter
         }
 
         @Deprecated("Deprecated in Java")
