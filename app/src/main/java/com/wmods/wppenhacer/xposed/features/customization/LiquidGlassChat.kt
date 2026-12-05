@@ -603,6 +603,66 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         }
         styleBottomActionButtons()
 
+        // --- 3) KEEP SCROLL-TO-BOTTOM BUTTON ABOVE LIQUID GLASS FOOTER ---
+        val scrollBottomBtn = listOf("scroll_bottom", "scroll_to_bottom", "scroll_down_button")
+            .firstNotNullOfOrNull { findByName(activity, it) }
+            ?: run {
+                var found: View? = null
+                val q = ArrayDeque<View>()
+                q.add(content)
+                while (q.isNotEmpty()) {
+                    val cur = q.removeFirst()
+                    if (cur.id != View.NO_ID) {
+                        val entry = runCatching { cur.resources.getResourceEntryName(cur.id) }.getOrNull().orEmpty()
+                        if (entry.contains("scroll", ignoreCase = true) &&
+                            (entry.contains("bottom", ignoreCase = true) || entry.contains("down", ignoreCase = true))
+                        ) {
+                            found = cur
+                            break
+                        }
+                    }
+                    if (cur is ViewGroup) {
+                        for (i in 0 until cur.childCount) q.add(cur.getChildAt(i))
+                    }
+                }
+                found
+            }
+
+        if (scrollBottomBtn != null) {
+            bottomExcluded.add(scrollBottomBtn)
+            val footerTopRef = (inputCard ?: footer)?.takeIf { it.height > 0 }
+            val liftPx = if (footerTopRef != null && scrollBottomBtn.height > 0) {
+                val fLoc = IntArray(2)
+                val sLoc = IntArray(2)
+                footerTopRef.getLocationInWindow(fLoc)
+                scrollBottomBtn.getLocationInWindow(sLoc)
+                val naturalBottom = (sLoc[1] - scrollBottomBtn.translationY) + scrollBottomBtn.height
+                val desiredBottom = fLoc[1] - dp(activity, 10f)
+                (desiredBottom - naturalBottom).coerceAtMost(0f)
+            } else {
+                -((footer?.height?.takeIf { it > 0 } ?: dp(activity, 56f)) + dp(activity, 6f)).toFloat()
+            }
+            if (abs(scrollBottomBtn.translationY - liftPx) > 1f) {
+                scrollBottomBtn.translationY = liftPx
+            }
+            if (scrollBottomBtn.translationZ < dpf(activity, 26f)) {
+                scrollBottomBtn.translationZ = dpf(activity, 26f)
+            }
+            scrollBottomBtn.backgroundTintList = null
+            styleIsland(
+                activity = activity,
+                view = scrollBottomBtn,
+                backdropRoot = sharedBackdrop,
+                excludeSet = bottomExcluded,
+                holder = holder,
+                isCircle = true,
+                dark = dark,
+                radiusDp = 22f,
+                padHDp = 0f,
+                padVDp = 0f
+            )
+        }
+
         // Watch send_container so when 'send' ViewStub inflates on typing, it gets Liquid Glass too
         if (!holder.sendWatcherAttached) {
             val sendContainer = findByName(activity, "send_container") as? ViewGroup
