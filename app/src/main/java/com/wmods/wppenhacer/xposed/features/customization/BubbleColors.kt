@@ -27,15 +27,26 @@ class BubbleColors(loader: ClassLoader, preferences: SharedPreferences) :
         val bubbleColor = !isIos27 && !isMiuix && !isSkeuo && xprefs.getBoolean("bubble_color", false)
         val propEnabled = !isIos27 && !isMiuix && !isSkeuo && properties.getProperty("bubble_colors") == "true"
 
-        if (!ios27Bubbles && !miuixBubbles && !skeuoBubbles && !bubbleColor && !propEnabled) return
+        val monetEnabled = !isIos27 && !isMiuix && !isSkeuo && DesignUtils.shouldUseMonetColors(xprefs)
 
-        val manualLeftColor = if (bubbleColor) xprefs.getInt("bubble_left", 0)
-        else if (propEnabled) DesignUtils.checkSystemColor(properties.getProperty("bubble_left", "#00000000")).toColorInt()
-        else 0
+        if (!ios27Bubbles && !miuixBubbles && !skeuoBubbles && !bubbleColor && !propEnabled && !monetEnabled) return
 
-        val manualRightColor = if (bubbleColor) xprefs.getInt("bubble_right", 0)
-        else if (propEnabled) DesignUtils.checkSystemColor(properties.getProperty("bubble_right", "#00000000")).toColorInt()
-        else 0
+        val manualColors = if (bubbleColor) BubbleColorSettings.Colors(
+            xprefs.getInt("bubble_left", 0), xprefs.getInt("bubble_right", 0)
+        ) else null
+        val palettes = HashMap<Boolean, BubbleColorSettings.Colors>()
+        fun currentColors(): BubbleColorSettings.Colors? {
+            if (!bubbleColor && !propEnabled && !monetEnabled) return null
+            val nightMode = DesignUtils.isNightMode()
+            return palettes.getOrPut(nightMode) {
+                BubbleColorSettings.resolve(
+                    manualColors, properties, monetEnabled, nightMode
+                ) { color ->
+                    val resolved = DesignUtils.checkSystemColor(color)
+                    if (DesignUtils.isValidColor(resolved)) resolved.toColorInt() else 0
+                } ?: BubbleColorSettings.Colors(0, 0)
+            }
+        }
 
         fun resolveRightColor(): Int = when {
             skeuoBubbles -> if (DesignUtils.isNightMode()) 0xFF2B6B22.toInt() else 0xFFA2E65C.toInt()
@@ -45,14 +56,15 @@ class BubbleColors(loader: ClassLoader, preferences: SharedPreferences) :
             } else {
                 if (DesignUtils.isNightMode()) 0xFF134886.toInt() else 0xFFDCEBFF.toInt()
             }
-            else -> manualRightColor
+            else -> currentColors()?.right ?: 0
         }
 
         fun resolveLeftColor(): Int = when {
             skeuoBubbles -> if (DesignUtils.isNightMode()) 0xFF2D323B.toInt() else 0xFFECEFF4.toInt()
             ios27Bubbles -> if (DesignUtils.isNightMode()) 0xFF202224.toInt() else 0xFFFFFFFF.toInt()
             miuixBubbles -> if (DesignUtils.isNightMode()) 0xFF222428.toInt() else 0xFFF4F6FA.toInt()
-            else -> manualLeftColor
+            else -> currentColors()?.left ?: 0
+        }
         }
 
         val dateWrapper = loadBallonDateDrawable(classLoader)

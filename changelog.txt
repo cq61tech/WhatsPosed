@@ -1,18 +1,17 @@
 [NEW]
-* Added support for WhatsApp and WhatsApp Business 2.26.45.xx
-* Custom Privacy now uses a dropdown for each option (Default, Enabled, Disabled), showing the global state. Contacts are removed from the list when every option follows the global setting
-* Locked contacts are now hidden from the calls history, contact picker lists, status updates and status playback
-* "Remove sticker white outline" now also removes the outline from the sticker style and video frames
-* Disabling Meta AI now also turns off the remaining Meta AI features (search, voice, imagine, home tab, studio bots, assist and prompts)
+* New option to hide the WaEnhancer icon from the launcher. You can still open it from the WhatsApp menu or from LSPosed/Vector
+* "Jump to First Message" can now show its button right above the scroll-to-bottom button, and jumps to the first message without reopening the chat
+* New option to choose whether the deleted message toast shows for private chats, groups and status
+* Tasker can now react to the messages you send
+* Added x86_64 builds for x86_64 devices and emulators
 
 [IMPROVED]
-* Faster startup and lower CPU usage while WhatsApp is running
+* Anti-revoke now also keeps messages deleted from chats that use the new contact identifiers, and blocks status deletions that were being missed
+* Monet colors now also apply to the chat bubbles, the default chat background and the contact and group info screens, without overriding custom CSS, bubbles or wallpapers (Thanks to @chicco-carone)
 
 [FIXED]
-* Fixed high CPU usage in system_server on Android 11/12
-* Fixed root diagnostics freezing the app and the log dialog stopping before the run finished
-* Fixed contact verification failing on newer WhatsApp versions
-* Fixed keyboxes with a PKCS#8 private key not loading, and empty keybox entries causing errors
-* Fixed the text of selected chips blending into their background with the custom theme
-* Fixed the Home wallpaper transparency leaking into screens opened over it
-* Fixed contact names and original message references not loading on newer WhatsApp versions
+* Fixed "Hide delivered for non-contacts" and "Block calls from unknown numbers" treating saved contacts as unknown
+* Fixed the edit history showing every edit as the original message
+* Fixed sharing a status as your own status failing when the status was not downloaded yet
+* Fixed videos failing to send ("Can't send this video") when HD quality videos is turned off (Thanks to @Obegg)
+* Fixed Tasker events (contact online, deleted messages, views and calls) not being sent
