@@ -55,7 +55,9 @@ class StickerSaver(classLoader: ClassLoader, preferences: SharedPreferences) :
             val path = file.absolutePath.lowercase()
             if (ext == "webp" || path.contains("sticker")) return true
         }
-        val obj = fMessage.fmessage
+        val obj = runCatching {
+            FMessageWpp::class.java.getDeclaredField("fmessage").apply { isAccessible = true }.get(fMessage)
+        }.getOrNull() ?: return false
         val clsName = obj.javaClass.name.lowercase()
         if (clsName.contains("sticker")) return true
         // Alan taramasi (yeni WA surumlerinde sticker MIME / webp izi)

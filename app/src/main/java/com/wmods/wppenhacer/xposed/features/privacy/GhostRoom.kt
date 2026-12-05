@@ -81,8 +81,8 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
     private class GhostSession(
         val canonicalKey: String,
         @Volatile var sendJid: String,
-        var nativeJid: Any? = null,
-        @Volatile var displayName: String
+        @Volatile var displayName: String,
+        var nativeJid: Any? = null
     ) {
         @Volatile var state: SessionState = SessionState.IDLE
         @Volatile var localKeyPair: KeyPair? = null
@@ -630,6 +630,25 @@ class GhostRoom(classLoader: ClassLoader, preferences: SharedPreferences) :
         refreshUi()
         dialog.show()
         rootLayout.requestApplyInsets()
+    }
+
+    private fun initiateHandshake(session: GhostSession) {
+        val kp = generateEcdhKeyPair() ?: return
+        session.localKeyPair = kp
+        session.ecdhSecret = null
+        session.state = SessionState.AWAITING_ACK
+        val helloPacket = TAG_HELLO + Base64.encodeToString(kp.public.encoded, B64_FLAGS)
+        activeRefreshCallback?.invoke()
+        Utils.databaseExecutor.execute {
+            val ok = WppCore.sendRawMessageSilent(session.sendJid, helloPacket, session.nativeJid)
+            mainHandler.post {
+                if (ok) {
+                    Utils.showToast(Utils.getString(R.string.ghost_room_signal_sent), Toast.LENGTH_SHORT)
+                } else {
+                    Utils.showToast(Utils.getString(R.string.ghost_room_send_failed), Toast.LENGTH_SHORT)
+                }
+            }
+        }
     }
 
     private fun promptPassphrase(activity: Activity, session: GhostSession) {
