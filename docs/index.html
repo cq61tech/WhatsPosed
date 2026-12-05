@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WhatsPosed - Xposed / LSPosed Module for WhatsApp</title>
+  <meta name="description" content="WhatsPosed is an open-source Xposed and LSPosed module for stock WhatsApp and WhatsApp Business. Features a Jetpack Compose manager, iOS 27 Liquid Glass and Material 3 themes, floating dock editor, privacy hooks, and media tweaks." />
+  <meta name="keywords" content="WhatsPosed, WhatsPosed APK, WhatsApp Xposed module, LSPosed WhatsApp, WaEnhancer fork, Liquid Glass WhatsApp, Android root WhatsApp" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="canonical" href="https://cq61tech.github.io/WhatsPosed/" />
+  <link rel="icon" type="image/png" href="assets/img/applogo.png" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="WhatsPosed - Xposed / LSPosed Module for WhatsApp" />
+  <meta property="og:description" content="Jetpack Compose manager, conflict-free iOS 27 Liquid Glass and Material 3 themes, floating dock editor, and privacy hooks for stock WhatsApp." />
+  <meta property="og:url" content="https://cq61tech.github.io/WhatsPosed/" />
+  <meta property="og:image" content="https://cq61tech.github.io/WhatsPosed/assets/img/applogo.png" />
+
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="WhatsPosed - Xposed / LSPosed Module for WhatsApp" />
+  <meta name="twitter:description" content="Open-source LSPosed module for WhatsApp and WhatsApp Business with Compose UI, theme engine, and chat/media tweaks." />
+  <meta name="twitter:image" content="https://cq61tech.github.io/WhatsPosed/assets/img/applogo.png" />
+
+  <link rel="stylesheet" href="styles.css" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "WhatsPosed",
+    "operatingSystem": "Android 9.0+",
+    "applicationCategory": "UtilitiesApplication",
+    "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "url": "https://cq61tech.github.io/WhatsPosed/",
+    "downloadUrl": "https://github.com/cq61tech/WhatsPosed/releases/latest",
+    "image": "https://cq61tech.github.io/WhatsPosed/assets/img/applogo.png",
+    "author": {
+      "@type": "Person",
+      "name": "cq61tech",
+      "url": "https://github.com/cq61tech"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">
+        <img src="assets/img/applogo.png" alt="WhatsPosed icon" width="28" height="28" />
+        <span>WhatsPosed</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#compatibility">Compatibility</a>
+        <a href="#install">Install</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="glass-btn springable" href="https://github.com/cq61tech/WhatsPosed" target="_blank" rel="noopener">GitHub</a>
+        <button type="button" id="openLinksBtn" class="glass-btn springable">Links</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-icon-wrap reveal" style="--delay: 40ms">
+        <img src="assets/img/applogo.png" alt="WhatsPosed App Icon" width="96" height="96" />
+      </div>
+
+      <h1 class="reveal" style="--delay: 140ms">WhatsPosed</h1>
+
+      <p class="hero-sub reveal" style="--delay: 240ms">
+        An open-source Xposed and LSPosed module for stock WhatsApp with a Compose manager, conflict-free UI themes, and privacy controls.
+      </p>
+
+      <div class="download-box reveal" style="--delay: 340ms">
+        <div class="download-grid">
+          <a id="dlStandard" class="dl-btn primary springable" href="https://github.com/cq61tech/WhatsPosed/releases/latest" target="_blank" rel="noopener">
+            <span class="dl-title">Download for WhatsApp</span>
+            <span id="dlStandardMeta" class="dl-meta">com.whatsapp · Latest APK</span>
+          </a>
+
+          <a id="dlBusiness" class="dl-btn secondary springable" href="https://github.com/cq61tech/WhatsPosed/releases/latest" target="_blank" rel="noopener">
+            <span class="dl-title">Download for Business</span>
+            <span id="dlBusinessMeta" class="dl-meta">com.whatsapp.w4b · Latest APK</span>
+          </a>
+        </div>
+
+        <div class="release-bar">
+          <div class="release-info">
+            <span id="releaseVersion" class="ver-tag">Loading...</span>
+            <span id="releaseDate">Fetching latest release</span>
+          </div>
+          <div class="release-actions">
+            <button type="button" id="openChangelogBtn" class="text-link">Changelog</button>
+            <a class="text-link" href="https://github.com/cq61tech/WhatsPosed/releases" target="_blank" rel="noopener">All Releases</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="section-head reveal">
+        <h2>Built for stock WhatsApp</h2>
+        <p>Privacy hooks, media controls, and full interface theming without modified WhatsApp APKs.</p>
+      </div>
+
+      <div class="grid-2">
+        <article class="card glass reveal springable" style="--delay: 60ms">
+          <span class="card-kicker">Theme Engine</span>
+          <h3>Themes Center (ThemeCoordinator)</h3>
+          <p>Switch cleanly between iOS 27 (Liquid Glass), Material 3 Expressive, and Stock WhatsApp. Conflicting manual overrides pause automatically instead of erasing your saved settings.</p>
+        </article>
+
+        <article class="card glass reveal springable" style="--delay: 120ms">
+          <span class="card-kicker">Manager App</span>
+          <h3>Jetpack Compose + Material 3</h3>
+          <p>Rebuilt Home, Appearance, Themes, and Floating Bar screens with dynamic Monet colors on Android 12+, AMOLED pure black mode, custom fonts, and a configurable dock.</p>
+        </article>
+
+        <article class="card reveal springable" style="--delay: 160ms">
+          <span class="card-kicker">Chat &amp; Motion</span>
+          <h3>Liquid Glass Chat &amp; Elastic Messages</h3>
+          <p>Translucent floating chat bars paired with optional spring press-and-drag physics on chat bubbles, plus draggable Chat Floating Tools inside conversations.</p>
+        </article>
+
+        <article class="card reveal springable" style="--delay: 200ms">
+          <span class="card-kicker">Media &amp; Status</span>
+          <h3>Status &amp; Video Player Controls</h3>
+          <p>Adjust status playback speed, seek +/-5s, pause cleanly, and use upgraded in-chat video controls alongside high-quality media and download tweaks.</p>
+        </article>
+      </div>
+
+      <div class="preview-row">
+        <div class="preview-card reveal" style="--delay: 80ms">
+          <div>
+            <h3>Compose Manager Home</h3>
+            <p style="margin: 4px 0 0; font-size: 14px; color: var(--text-dim);">AMOLED layout with quick module status, theme shortcuts, and Material 3 surfaces.</p>
+          </div>
+          <div class="preview-shot springable" data-zoom-src="assets/img/whatsposed_home.png" data-zoom-alt="WhatsPosed Compose Home">
+            <img src="assets/img/whatsposed_home.png" alt="WhatsPosed Manager Home Screen" loading="lazy" />
+          </div>
+        </div>
+
+        <div class="preview-card reveal" style="--delay: 150ms">
+          <div>
+            <h3>Floating Bottom Bar Editor</h3>
+            <p style="margin: 4px 0 0; font-size: 14px; color: var(--text-dim);">Live geometry, hide-on-scroll, and five presets: Classic, Enhanced, Glass, Liquid Glass, and Material You Pill.</p>
+          </div>
+          <div class="preview-shot springable" data-zoom-src="assets/img/liquid_glass_dock.png" data-zoom-alt="Liquid Glass Dock Preview">
+            <img src="assets/img/liquid_glass_dock.png" alt="WhatsPosed Liquid Glass Dock Editor Preview" loading="lazy" />
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-3" style="margin-top: 14px;">
+        <article class="card reveal" style="--delay: 60ms">
+          <h3>Privacy Controls</h3>
+          <p>Hide read receipts, typing and recording indicators, view-once limits, and use ghost mode across chats.</p>
+        </article>
+        <article class="card reveal" style="--delay: 110ms">
+          <h3>Anti-Revoke</h3>
+          <p>Keep deleted messages and statuses visible locally with clear indicators inside your conversation history.</p>
+        </article>
+        <article class="card reveal" style="--delay: 160ms">
+          <h3>System Utilities</h3>
+          <p>Call recording, Meta AI toggle, custom CSS/DPI scaling, Hide My App List checks, and custom keybox.xml support.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="compatibility" class="section">
+      <div class="section-head reveal">
+        <h2>Compatibility</h2>
+        <p>Check Android version behavior and supported WhatsApp builds before installing.</p>
+      </div>
+
+      <div class="table-wrap reveal">
+        <table class="compat-table">
+          <tbody>
+            <tr>
+              <th>Android Version</th>
+              <td><strong>Android 9.0 (API 28)</strong> minimum. <strong>Android 12+ (API 31+)</strong> is required for system Monet palettes and native <code>FLAG_BLUR_BEHIND</code> window blur. On Android 9-11, Liquid Glass falls back to translucent layered gradients and Material You Pill uses neutral/blue defaults.</td>
+            </tr>
+            <tr>
+              <th>Framework</th>
+              <td><strong>LSPosed (Zygisk)</strong> on a rooted device (Magisk, KernelSU, KernelSU Next, or APatch). Non-root patching (LSPatch) is not officially supported and breaks multiple hooks.</td>
+            </tr>
+            <tr>
+              <th>WhatsApp Builds</th>
+              <td>Targets <strong>WhatsApp 2.26.45.xx - 2.26.47.xx</strong> and <strong>WhatsApp Business 2.26.44.xx - 2.26.45.xx</strong>. Newer betas may show an unsupported version warning until mappings catch up.</td>
+            </tr>
+            <tr>
+              <th>Root Utilities</th>
+              <td>Core hooks run inside LSPosed, while utilities such as sticker restoration and automatic HMA diagnostics require direct root access.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="section-head reveal">
+        <h2>Installation</h2>
+        <p>Setup takes under two minutes on an active LSPosed environment.</p>
+      </div>
+
+      <ol class="steps reveal">
+        <li>
+          <div>
+            <strong>Verify Root &amp; LSPosed</strong>
+            <span>Confirm your device is rooted and LSPosed (Zygisk) is active without errors.</span>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>Download the matching APK</strong>
+            <span>Grab the standard APK for <code>com.whatsapp</code> or the Business build for <code>com.whatsapp.w4b</code> from the top of this page.</span>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>Enable in LSPosed Scope</strong>
+            <span>Install the APK, open LSPosed Manager, enable WhatsPosed, and check WhatsApp (or WhatsApp Business) in module scope.</span>
+          </div>
+        </li>
+        <li>
+          <div>
+            <strong>Force Stop &amp; Configure</strong>
+            <span>Force stop WhatsApp and launch it again. Open WhatsPosed to pick a theme or tweak, then restart WhatsApp to apply changes.</span>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section id="faq" class="section">
+      <div class="section-head reveal">
+        <h2>FAQ</h2>
+        <p>Common questions about stability, updates, and framework support.</p>
+      </div>
+
+      <div class="faq-list reveal">
+        <details class="faq-item">
+          <summary>Does WhatsPosed work with LSPatch (non-root)?</summary>
+          <div class="faq-body">No. Non-root patching via LSPatch is not officially supported and breaks several runtime hooks and utilities. A rooted setup with Zygisk and LSPosed is required.</div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Is there an account ban risk?</summary>
+          <div class="faq-body">Modifying WhatsApp with Xposed hooks always carries stability and account risks, especially if you abuse spam-sensitive features such as removing forward limits. Use the module at your own discretion.</div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Why do hooks sometimes break after a WhatsApp update?</summary>
+          <div class="faq-body">WhatsApp aggressively obfuscates its bytecode with R8 on every release. If you update beyond the tested range, stay on a supported build until obfuscation mappings are updated.</div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Which APK should I install?</summary>
+          <div class="faq-body">Install the standard WhatsPosed APK if you use regular WhatsApp (<code>com.whatsapp</code>), or the Business build if you use WhatsApp Business (<code>com.whatsapp.w4b</code>).</div>
+        </details>
+      </div>
+
+      <div class="disclaimer reveal">
+        <strong>Disclaimer:</strong> WhatsPosed is an independent open-source project and is not affiliated with WhatsApp LLC or Meta.
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>© 2026 cq61tech · WhatsPosed</span>
+    <p class="tiny-credit">Forked from <a href="https://github.com/Dev4Mod/WaEnhancer" target="_blank" rel="noopener">WaEnhancer</a> · GPL-3.0</p>
+  </footer>
+
+  <!-- Links Modal -->
+  <div id="linksModal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-labelledby="linksTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="linksTitle">Links</h3>
+        <button type="button" class="close-btn springable" data-close-modal aria-label="Close">&times;</button>
+      </div>
+      <div class="account-list">
+        <a class="account-row springable" href="https://cq61zone.ct.ws" target="_blank" rel="noopener">
+          <strong>cqZONE</strong>
+          <span>Hub</span>
+        </a>
+        <a class="account-row springable" href="https://www.tiktok.com/@cq61tech" target="_blank" rel="noopener">
+          <strong>TikTok</strong>
+          <span>@cq61tech</span>
+        </a>
+        <a class="account-row springable" href="https://t.me/cqgsi" target="_blank" rel="noopener">
+          <strong>cqGSI</strong>
+          <span>Telegram</span>
+        </a>
+        <a class="account-row springable" href="https://chat.whatsapp.com/IU9cQ3ivvQpKicZarAOMXv" target="_blank" rel="noopener">
+          <strong>cq community</strong>
+          <span>WhatsApp</span>
+        </a>
+        <a class="account-row springable" href="https://m.youtube.com/@cq61tech" target="_blank" rel="noopener">
+          <strong>YouTube</strong>
+          <span>@cq61tech</span>
+        </a>
+        <a class="account-row springable" href="https://www.reddit.com/user/cq61tech/?share_id=Q3TTHIVBEbY3tc_PiBrP_/" target="_blank" rel="noopener">
+          <strong>Reddit</strong>
+          <span>u/cq61tech</span>
+        </a>
+        <a class="account-row springable" href="https://github.com/cq61tech/WhatsPosed" target="_blank" rel="noopener">
+          <strong>GitHub</strong>
+          <span>Source &amp; Issues</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Changelog Modal -->
+  <div id="changelogModal" class="modal-backdrop" aria-hidden="true" role="dialog" aria-labelledby="changelogTitle">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <h3 id="changelogTitle">Changelog</h3>
+        <button type="button" class="close-btn springable" data-close-modal aria-label="Close">&times;</button>
+      </div>
+      <div id="changelogBody" class="changelog-body">
+        <p>Loading release notes...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox Modal -->
+  <div id="lightboxModal" class="modal-backdrop" aria-hidden="true" role="dialog">
+    <img id="lightboxImg" class="lightbox-img" src="" alt="" />
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

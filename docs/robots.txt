@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://cq61tech.github.io/WhatsPosed/sitemap.xml
