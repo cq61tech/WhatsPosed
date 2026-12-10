@@ -141,6 +141,13 @@
             app:title="@string/menuwicon" />
 
         <ListPreference
+            app:defaultValue="default"
+            app:entries="@array/bottom_bar_mode_entries"
+            app:entryValues="@array/bottom_bar_mode_values"
+            app:key="bottom_bar_mode"
+            app:summary="%s"
+            app:title="@string/bottom_bar_mode" />
+        <ListPreference
             android:defaultValue="0"
             android:entries="@array/configui_entries"
             android:entryValues="@array/configui_values"

@@ -1,18 +1,11 @@
 [NEW]
-* Added support for WhatsApp and WhatsApp Business 2.26.45.xx
-* Custom Privacy now uses a dropdown for each option (Default, Enabled, Disabled), showing the global state. Contacts are removed from the list when every option follows the global setting
-* Locked contacts are now hidden from the calls history, contact picker lists, status updates and status playback
-* "Remove sticker white outline" now also removes the outline from the sticker style and video frames
-* Disabling Meta AI now also turns off the remaining Meta AI features (search, voice, imagine, home tab, studio bots, assist and prompts)
-
-[IMPROVED]
-* Faster startup and lower CPU usage while WhatsApp is running
+* Added support for WhatsApp 2.26.48
+* New "Clickable ticks" option: tap the ticks of a sent message to see how long ago it was delivered, read and played. In groups it also shows how many members already did
+* Contacts' cover photos can now be downloaded, from the download button on the full screen cover photo or by tapping the cover on the contact info screen. Business covers are saved in their original quality
 
 [FIXED]
-* Fixed high CPU usage in system_server on Android 11/12
-* Fixed root diagnostics freezing the app and the log dialog stopping before the run finished
-* Fixed contact verification failing on newer WhatsApp versions
-* Fixed keyboxes with a PKCS#8 private key not loading, and empty keybox entries causing errors
-* Fixed the text of selected chips blending into their background with the custom theme
-* Fixed the Home wallpaper transparency leaking into screens opened over it
-* Fixed contact names and original message references not loading on newer WhatsApp versions
+* Fixed the status menu, Seen Tick and anti-revoke not finding the status message on WhatsApp 2.26.48
+* Fixed the online status in the contact list not loading on WhatsApp 2.26.48
+* Fixed locked chats' missed calls showing in the missed call notification on WhatsApp 2.26.48
+* Fixed locked chats not being detected on newer WhatsApp versions
+* Fixed custom colors not turning off WhatsApp's own app themes on WhatsApp 2.26.48

@@ -37,6 +37,7 @@ import com.wmods.wppenhacer.xposed.features.general.PropsHook
 import com.wmods.wppenhacer.xposed.features.general.SeenTick
 import com.wmods.wppenhacer.xposed.features.general.ShareLimit
 import com.wmods.wppenhacer.xposed.features.general.ShowEditMessage
+import com.wmods.wppenhacer.xposed.features.general.TickReceiptInfo
 import com.wmods.wppenhacer.xposed.features.general.StatusExpirationTime
 import com.wmods.wppenhacer.xposed.features.general.JumpscaryRandom
 import com.wmods.wppenhacer.xposed.features.general.ReactionHistory
@@ -46,6 +47,7 @@ import com.wmods.wppenhacer.xposed.features.listeners.ContactItemListener
 import com.wmods.wppenhacer.xposed.features.listeners.ConversationItemListener
 import com.wmods.wppenhacer.xposed.features.media.AudioSpeedControl
 import com.wmods.wppenhacer.xposed.features.media.CallRecording
+import com.wmods.wppenhacer.xposed.features.media.DownloadCoverPhoto
 import com.wmods.wppenhacer.xposed.features.media.DownloadProfile
 import com.wmods.wppenhacer.xposed.features.media.DownloadViewOnce
 import com.wmods.wppenhacer.xposed.features.media.MediaPreview
@@ -148,6 +150,8 @@ internal object FeatureRegistry {
         DownloadViewOnce::class.java,
         Channels::class.java,
         DownloadProfile::class.java,
+        DownloadCoverPhoto::class.java,
+        TickReceiptInfo::class.java,
         ChatFilters::class.java,
         GroupAdmin::class.java,
         Stickers::class.java,

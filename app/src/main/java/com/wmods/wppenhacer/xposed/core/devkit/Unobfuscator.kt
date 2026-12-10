@@ -985,6 +985,19 @@ object Unobfuscator {
             }.firstOrNull {
                 it.paramTypeNames.firstOrNull() == it.className && it.returnTypeName != "void"
             }?.getMethodInstance(classLoader)
+                ?: bridge.findMethod {
+                    matcher {
+                        paramCount = 0
+                        usingStrings("selected_scheme_id")
+                    }
+                }.filter { it.returnTypeName != "void" }.firstNotNullOfOrNull { reader ->
+                    reader.callers.firstOrNull {
+                        it.isMethod && it.className == reader.className &&
+                                Modifier.isStatic(it.modifiers) &&
+                                it.paramTypeNames == listOf(reader.className) &&
+                                it.returnTypeName == reader.returnTypeName
+                    }
+                }?.getMethodInstance(classLoader)
                 ?: throw NoSuchMethodException("Selected theme scheme method not found")
         }
     }
@@ -996,12 +1009,19 @@ object Unobfuscator {
             val method = loadSelectedThemeSchemeMethod(classLoader)
             val methodData = bridge.getMethodData(DexSignUtil.getMethodDescriptor(method))
                 ?: throw NoSuchFieldException("Selected theme scheme method data not found")
-            val schemeFields = methodData.usingFields.filter {
-                it.field.declaredClassName == method.declaringClass.name &&
-                        it.field.typeName == method.returnType.name
+            val ownFields = methodData.usingFields.filter {
+                it.field.declaredClassName == method.declaringClass.name
             }
-            val written = schemeFields.filter { it.usingType.isWrite() }.map { it.field.name }.toSet()
-            schemeFields.firstOrNull { it.field.name !in written }?.field?.getFieldInstance(classLoader)
+            val written = ownFields.filter { it.usingType.isWrite() }.map { it.field.name }.toSet()
+            val readOnly = ownFields.filter { it.field.name !in written }
+            readOnly.firstOrNull { it.field.typeName == method.returnType.name }
+                ?.field?.getFieldInstance(classLoader)
+                ?: readOnly.asSequence()
+                    .map { it.field.getFieldInstance(classLoader) }
+                    .firstOrNull { field ->
+                        field.type.isInterface &&
+                                field.type.methods.any { it.name == "getValue" && it.parameterCount == 0 }
+                    }
                 ?: throw NoSuchFieldException("Default theme scheme field not found")
         }
     }
@@ -1598,6 +1618,23 @@ object Unobfuscator {
                 }
             }
             throw RuntimeException("CallerMessageEdit method not found")
+        }
+    }
+
+    @Throws(Exception::class)
+    @JvmStatic
+    fun loadMessageEditTimestampField(loader: ClassLoader): Field {
+        return UnobfuscatorCache.getInstance().getField(loader) {
+            val editInfoClass = loadCallerMessageEditMethod(loader).returnType
+            val methodData = bridge.getMethodData(loadMessageEditMethod(loader))
+                ?: throw NoSuchFieldException("MessageEdit method data not found")
+            for (ufield in methodData.usingFields) {
+                val field = ufield.field.getFieldInstance(loader)
+                if (field.declaringClass == editInfoClass && field.type == Long::class.javaPrimitiveType) {
+                    return@getField field
+                }
+            }
+            throw NoSuchFieldException("MessageEdit timestamp field not found")
         }
     }
 
@@ -2798,6 +2835,17 @@ object Unobfuscator {
 
     @Throws(Exception::class)
     @JvmStatic
+    fun loadDefaultDoodleWallpaperMethod(classLoader: ClassLoader): Method {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+            findFirstMethodUsingStrings(
+                classLoader, StringMatchType.Equals,
+                "ConversationDelegate/marker point: getDoodleWallpaperDrawable_start"
+            ) ?: throw RuntimeException("Default doodle wallpaper factory not found")
+        }
+    }
+
+    @Throws(Exception::class)
+    @JvmStatic
     fun loadBubbleDrawableMethod(classLoader: ClassLoader): Method {
         return UnobfuscatorCache.getInstance().getMethod(classLoader) {
             val methodData = bridge.findMethod {
@@ -2934,6 +2982,55 @@ object Unobfuscator {
                 "CachedMessageStore/getMessage/key"
             )
                 ?: throw RuntimeException("CachedMessageStore class not found")
+        }
+    }
+
+    @JvmStatic
+    fun loadCachedMessageStoreRowIdMethod(loader: ClassLoader): Method? {
+        return UnobfuscatorCache.getInstance().getMethodOrNull(loader) {
+            findAllMethodUsingStrings(
+                loader,
+                StringMatchType.Equals,
+                "CachedMessageStore/getMessage/rowId"
+            ).firstOrNull { it.parameterTypes.contentEquals(arrayOf(Long::class.javaPrimitiveType)) }
+        }
+    }
+
+    @JvmStatic
+    fun loadScrollToMessageMethod(loader: ClassLoader): Method? {
+        return UnobfuscatorCache.getInstance().getMethodOrNull(loader) {
+            val fMessage = loadFMessageClass(loader).name
+            val controller = bridge.findClass {
+                matcher {
+                    methods {
+                        add {
+                            returnType = "void"
+                            paramTypes(fMessage, fMessage, fMessage, Int::class.java.name)
+                        }
+                        add { returnType = "com.whatsapp.conversation.ConversationListViewImpl" }
+                        add {
+                            name = "<init>"
+                            paramTypes(Context::class.java.name)
+                        }
+                    }
+                }
+            }.singleOrNull() ?: return@getMethodOrNull null
+            val scrollWithOptions = controller.findMethod {
+                matcher {
+                    returnType = "void"
+                    paramTypes(fMessage, fMessage, fMessage, Int::class.java.name)
+                }
+            }.singleOrNull() ?: return@getMethodOrNull null
+            controller.findMethod {
+                matcher {
+                    modifiers = Modifier.PUBLIC
+                    returnType = "void"
+                    paramTypes(fMessage)
+                    invokeMethods {
+                        add { descriptor = scrollWithOptions.descriptor }
+                    }
+                }
+            }.singleOrNull()?.getMethodInstance(loader)
         }
     }
 
@@ -3184,22 +3281,6 @@ object Unobfuscator {
                 }
             }.first().getInstance(classLoader)
             if (clazz.simpleName == "WDSBottomBar") clazz.superclass else clazz
-        }
-    }
-
-    @Throws(Exception::class)
-    @JvmStatic
-    fun loadStanzaWriterMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
-            val protocolTreeNodeClass = loadProtocolTreeNodeClass(classLoader)
-            bridge.findMethod {
-                matcher {
-                    paramTypes(protocolTreeNodeClass.name, "int")
-                    returnType = "void"
-                    addInvoke("Ljava/util/zip/DeflaterOutputStream;-><init>(Ljava/io/OutputStream;)V")
-                }
-            }.singleOrNull()?.getMethodInstance(classLoader)
-                ?: throw Exception("Stanza writer method not found")
         }
     }
 
@@ -3572,6 +3653,24 @@ object Unobfuscator {
     }
 
     @JvmStatic
+    fun loadViewCoverPhotoCreateMethod(classLoader: ClassLoader): Method? {
+        return UnobfuscatorCache.getInstance().getMethodOrNull(classLoader) {
+            findFirstMethodUsingStrings(
+                classLoader,
+                StringMatchType.Equals,
+                "ViewCoverPhotoActivity/onCreate missing or invalid jid; finishing"
+            )
+        }
+    }
+
+    @JvmStatic
+    fun loadGetCoverPhotoFileMethod(classLoader: ClassLoader): Method? {
+        return UnobfuscatorCache.getInstance().getMethodOrNull(classLoader) {
+            findFirstMethodUsingStrings(classLoader, StringMatchType.Equals, "me_cover_photo.jpg")
+        }
+    }
+
+    @JvmStatic
     fun loadUpdateMissedCallNotificationMethod(classLoader: ClassLoader): Method? {
         return runCatching {
             UnobfuscatorCache.getInstance().getMethod(classLoader) {
@@ -3583,8 +3682,27 @@ object Unobfuscator {
                         usingStrings("missedcallnotification/update count: ")
                     }
                 }.singleOrNull()?.getMethodInstance(classLoader)
+                    ?: findScheduleMissedCallNotificationMethod(classLoader)
             }
         }.getOrNull()
+    }
+
+    private fun findScheduleMissedCallNotificationMethod(classLoader: ClassLoader): Method? {
+        val addMethod = bridge.findMethod {
+            matcher {
+                returnType(Void.TYPE)
+                paramTypes(null, Boolean::class.java.name)
+                usingStrings("first_missed_call", "missedCalls")
+            }
+        }.singleOrNull() ?: return null
+        return addMethod.invokes.singleOrNull {
+            it.isMethod &&
+                    it.declaredClassName == addMethod.declaredClassName &&
+                    it.name != addMethod.name &&
+                    !Modifier.isStatic(it.modifiers) &&
+                    it.returnTypeName == Void.TYPE.name &&
+                    it.paramTypeNames == addMethod.paramTypeNames
+        }?.getMethodInstance(classLoader)
     }
 
     @Throws(Exception::class)
