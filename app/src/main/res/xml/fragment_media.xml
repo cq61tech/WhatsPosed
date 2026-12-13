@@ -203,6 +203,11 @@
             app:summary="@string/enable_media_preview_sum"
             app:title="@string/enable_media_preview" />
 
+        <rikka.material.preference.MaterialSwitchPreference
+            app:key="remove_caption_limit"
+            app:summary="@string/remove_caption_limit_sum"
+            app:title="@string/remove_caption_limit_title" />
+
     </PreferenceCategory>
 
 

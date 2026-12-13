@@ -48,6 +48,12 @@ object FeatureCatalog {
             "sticker", "çıkartma", "indir", "kaydet", "png", "webp"
         )
         add(
+            catalog, context, "remove_caption_limit", R.string.remove_caption_limit_title,
+            R.string.remove_caption_limit_sum, SearchableFeature.Category.MEDIA,
+            media, null,
+            "caption", "açıklama", "limit", "sınır", "1024", "medya", "media", "fotoğraf", "video"
+        )
+        add(
             catalog, context, "ghost_room", R.string.ghost_room_title,
             R.string.ghost_room_sum, SearchableFeature.Category.PRIVACY,
             privacy, null,

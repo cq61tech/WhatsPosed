@@ -938,4 +938,6 @@
     <string name="receipt_time_ago">%s ago</string>
     <string name="download_cover_photo_question">Download the cover photo?</string>
     <string name="cover_photo_original_unavailable">Original not available, saving the image shown</string>
+    <string name="remove_caption_limit_title">Remove media caption limit</string>
+    <string name="remove_caption_limit_sum">Remove the 1024-character limit on photo, video, and document captions</string>
 </resources>

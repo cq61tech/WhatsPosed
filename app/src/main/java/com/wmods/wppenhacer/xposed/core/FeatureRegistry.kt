@@ -86,6 +86,7 @@ import com.wmods.wppenhacer.xposed.features.privacy.TagMessage
 import com.wmods.wppenhacer.xposed.features.privacy.TypingPrivacy
 import com.wmods.wppenhacer.xposed.features.privacy.ViewOnce
 import com.wmods.wppenhacer.xposed.features.media.StickerSaver
+import com.wmods.wppenhacer.xposed.features.media.MediaCaptionLimit
 import com.wmods.wppenhacer.xposed.features.others.ChatStats
 import com.wmods.wppenhacer.xposed.features.privacy.DocumentExifStripper
 import com.wmods.wppenhacer.xposed.features.privacy.GhostRoom
@@ -181,6 +182,7 @@ internal object FeatureRegistry {
         ReactionHistory::class.java,
         ChatStats::class.java,
         StickerSaver::class.java,
+        MediaCaptionLimit::class.java,
         GhostRoom::class.java,
         DocumentExifStripper::class.java,
         JumpscaryRandom::class.java,

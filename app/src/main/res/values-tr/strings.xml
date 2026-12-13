@@ -860,4 +860,6 @@
     <string name="receipt_time_ago">%s önce</string>
     <string name="download_cover_photo_question">Kapak fotoğrafı indirilsin mi?</string>
     <string name="cover_photo_original_unavailable">Orijinal mevcut değil, gösterilen görüntü kaydediliyor</string>
+    <string name="remove_caption_limit_title">Medya açıklama sınırını kaldır</string>
+    <string name="remove_caption_limit_sum">Fotoğraf, video ve belge açıklamalarındaki 1024 karakter sınırını kaldırır</string>
 </resources>
