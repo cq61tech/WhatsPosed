@@ -76,6 +76,9 @@ class ThemesPrefs(ctx: Context) {
     // iOS 27 fine-grained toggles
     val ios27OledCanvas = BoolState(sp, "ios27_oled_canvas", true)
     val ios27HeaderSearch = BoolState(sp, "ios27_header_search", true)
+    val ios27TranslucentHeader = BoolState(sp, "ios27_translucent_header", true)
+    val ios27DockSearch = BoolState(sp, "ios27_dock_search", true)
+    val ios27HideExtraIcons = BoolState(sp, "ios27_hide_extra_icons", false)
     val ios27GlassChat = BoolState(sp, "ios27_glass_chat", true)
     val ios27GlassOverlays = BoolState(sp, "ios27_glass_overlays", true)
     val ios27GlassFabs = BoolState(sp, "ios27_glass_fabs", true)
@@ -651,6 +654,21 @@ private fun Ios27OptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Unit)
                 title = stringResource(R.string.ios27_opt_header_search),
                 checked = prefs.ios27HeaderSearch.value,
                 onChange = { prefs.ios27HeaderSearch.value = it }
+            )
+            ThemeToggleRow(
+                title = stringResource(R.string.ios27_opt_translucent_header),
+                checked = prefs.ios27TranslucentHeader.value,
+                onChange = { prefs.ios27TranslucentHeader.value = it }
+            )
+            ThemeToggleRow(
+                title = stringResource(R.string.ios27_opt_dock_search),
+                checked = prefs.ios27DockSearch.value,
+                onChange = { prefs.ios27DockSearch.value = it }
+            )
+            ThemeToggleRow(
+                title = stringResource(R.string.ios27_opt_hide_extra_icons),
+                checked = prefs.ios27HideExtraIcons.value,
+                onChange = { prefs.ios27HideExtraIcons.value = it }
             )
             ThemeToggleRow(
                 title = stringResource(R.string.ios27_opt_glass_chat),

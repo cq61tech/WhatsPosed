@@ -1,26 +1,20 @@
 package com.wmods.wppenhacer.xposed.features.customization
 
 import android.app.Activity
-import android.widget.PopupWindow
-import android.view.MenuItem
-import android.view.Menu
-import android.text.TextUtils
-import org.luckypray.dexkit.query.enums.StringMatchType
-import com.wmods.wppenhacer.xposed.core.devkit.Unobfuscator
-import com.wmods.wppenhacer.listeners.OnMultiClickListener
-import android.content.Intent
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.widget.FrameLayout
-import android.graphics.Bitmap
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -29,30 +23,40 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.highcapable.kavaref.KavaRef.Companion.resolve
-import android.graphics.RenderEffect
-import android.graphics.Shader
-import android.view.animation.OvershootInterpolator
 import com.highcapable.yukihookapi.extension.kavaref.hook
 import com.highcapable.yukihookapi.extension.kavaref.hookAll
+import com.wmods.wppenhacer.listeners.OnMultiClickListener
 import com.wmods.wppenhacer.xposed.core.Feature
 import com.wmods.wppenhacer.xposed.core.FeatureLoader
 import com.wmods.wppenhacer.xposed.core.ViewHookDispatcher
 import com.wmods.wppenhacer.xposed.core.WppCore
+import com.wmods.wppenhacer.xposed.core.devkit.Unobfuscator
 import com.wmods.wppenhacer.xposed.utils.Utils
+import org.luckypray.dexkit.query.enums.StringMatchType
+import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.Locale
 import java.util.WeakHashMap
@@ -83,10 +87,19 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
     private data class Config(
         val oledCanvas: Boolean,
         val largeHeaderAndSearch: Boolean,
+        val translucentHomeHeader: Boolean,
+        val dockSearchBar: Boolean,
+        val hideExtraHeaderIcons: Boolean,
         val glassOverlays: Boolean,
         val glassFabs: Boolean,
         val iosTypography: Boolean,
         val contactGlassCards: Boolean,
+    )
+
+    private data class MessageSnapshot(
+        val bitmap: Bitmap,
+        val origTop: Int,
+        val alignRight: Boolean,
     )
 
     private val idNameCache = ConcurrentHashMap<Int, String>()
@@ -94,6 +107,14 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
     private val installedHeaders = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
     private val toolbarBasePadRight = WeakHashMap<ViewGroup, Int>()
     private val siblingBaseTopMargin = WeakHashMap<View, Int>()
+    private val listBasePadTop = WeakHashMap<View, Int>()
+    private val listBasePadBottom = WeakHashMap<View, Int>()
+
+    private val popupAnchorViews = WeakHashMap<PopupWindow, WeakReference<View>>()
+    private val popupBlurTargets = WeakHashMap<PopupWindow, WeakReference<View>>()
+    private val popupActionModeBars = WeakHashMap<PopupWindow, WeakReference<View>>()
+    private val popupTransformed = Collections.newSetFromMap(WeakHashMap<PopupWindow, Boolean>())
+    private val reenteringPopupShow = Collections.newSetFromMap(WeakHashMap<PopupWindow, Boolean>())
 
     @Volatile private var fontsLoaded = false
     @Volatile private var sfRegular: Typeface? = null
@@ -134,141 +155,503 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
     private fun hookIos27ContextMenu(config: Config) {
         runCatching {
             val popupCls = Unobfuscator.loadPopupWindowMessageClass(classLoader)
+
             popupCls.resolve().constructor { }.hookAll {
                 after {
                     val popup = instance as? PopupWindow ?: return@after
-                    val contentView = popup.contentView as? ViewGroup ?: return@after
-                    val activity = WppCore.getCurrentActivity() ?: activityOf(contentView.context) ?: return@after
-                    val palette = resolvePalette(activity, config)
-
-                    val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content)
-                    val blurTarget = contentRoot?.getChildAt(0)
-                    val actionModeBar = activity.findViewById<View>(Utils.getID("action_mode_bar", "id"))
-
-                    // Blur uygulamadan ONCE secili mesaj balonunun net goruntusunu cek
-                    val focusOverlay = runCatching {
-                        if (contentRoot != null) buildSharpSelectedMessageOverlay(activity, contentRoot) else null
-                    }.getOrNull()
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurTarget != null) {
-                        runCatching {
-                            blurTarget.setRenderEffect(
-                                RenderEffect.createBlurEffect(20f, 20f, Shader.TileMode.CLAMP)
-                            )
-                        }
+                    val viewArg = args.firstOrNull { it is View } as? View
+                    if (viewArg != null) {
+                        popupAnchorViews[popup] = WeakReference(viewArg)
                     }
-                    if (focusOverlay != null && contentRoot != null) {
-                        contentRoot.addView(
-                            focusOverlay,
-                            ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                        )
-                    }
-                    actionModeBar?.animate()?.alpha(0f)?.setDuration(130L)?.start()
+                }
+            }
 
-                    popup.setOnDismissListener {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurTarget != null) {
-                            runCatching { blurTarget.setRenderEffect(null) }
+            PopupWindow::class.java.resolve().method {
+                name = "showAtLocation"
+            }.hookAll {
+                before {
+                    val popup = instance as? PopupWindow ?: return@before
+                    if (!popupCls.isInstance(popup)) return@before
+                    if (reenteringPopupShow.contains(popup)) return@before
+                    val firstArg = args.getOrNull(0)
+                    if (firstArg is View) {
+                        if (prepareIosSpotlightPopup(popup, firstArg, config) && args.size >= 4) {
+                            args[1] = Gravity.TOP or Gravity.START
+                            args[2] = 0
+                            args[3] = 0
                         }
-                        if (focusOverlay != null && contentRoot != null) {
-                            runCatching { contentRoot.removeView(focusOverlay) }
-                        }
-                        actionModeBar?.apply {
-                            animate().cancel()
-                            alpha = 1f
-                        }
+                    } else if (popupTransformed.contains(popup) && args.size >= 4) {
+                        args[1] = Gravity.TOP or Gravity.START
+                        args[2] = 0
+                        args[3] = 0
                     }
+                }
+            }
 
-                    // Popup icerigini Liquid Glass olarak sekillendir
-                    val latestRoot = popup.contentView as? ViewGroup ?: contentView
-                    latestRoot.post {
-                        runCatching {
-                            val currentRoot = popup.contentView as? ViewGroup ?: latestRoot
-                            styleIos27ContextMenuContent(currentRoot, palette)
+            PopupWindow::class.java.resolve().method {
+                name = "showAsDropDown"
+            }.hookAll {
+                before {
+                    val popup = instance as? PopupWindow ?: return@before
+                    if (!popupCls.isInstance(popup)) return@before
+                    if (reenteringPopupShow.contains(popup)) return@before
+                    val anchor = args.getOrNull(0) as? View ?: return@before
+                    if (prepareIosSpotlightPopup(popup, anchor, config)) {
+                        reenteringPopupShow.add(popup)
+                        try {
+                            popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, 0, 0)
+                        } finally {
+                            reenteringPopupShow.remove(popup)
                         }
+                        result = null
                     }
+                }
+            }
+
+            PopupWindow::class.java.resolve().method {
+                name = "dismiss"
+            }.hookAll {
+                after {
+                    val popup = instance as? PopupWindow ?: return@after
+                    if (!popupCls.isInstance(popup)) return@after
+                    cleanupIosSpotlightPopup(popup)
                 }
             }
         }.onFailure { logDebug(it) }
     }
 
-    private fun buildSharpSelectedMessageOverlay(activity: Activity, contentRoot: ViewGroup): View? {
-        val list = activity.findViewById<View>(android.R.id.list) as? ViewGroup ?: return null
-        var selectedRow: View? = null
-        for (i in 0 until list.childCount) {
-            val child = list.getChildAt(i)
-            if (child.isActivated || child.isSelected) {
-                selectedRow = child
-                break
+    private fun prepareIosSpotlightPopup(
+        popup: PopupWindow,
+        anchor: View?,
+        config: Config
+    ): Boolean {
+        if (popupTransformed.contains(popup)) return true
+        val rawContent = popup.contentView as? ViewGroup ?: return false
+        val activity = WppCore.getCurrentActivity()
+            ?: anchor?.let { activityOf(it.context) }
+            ?: activityOf(rawContent.context)
+            ?: return false
+        if (activity.isFinishing || activity.isDestroyed) return false
+
+        popupTransformed.add(popup)
+        val palette = resolvePalette(activity, config)
+        val dm = activity.resources.displayMetrics
+        val screenW = dm.widthPixels
+        val screenH = dm.heightPixels
+
+        val selectedRow = findSelectedMessageRow(activity, anchor, popupAnchorViews[popup]?.get())
+        val snapshot = selectedRow?.let { runCatching { captureCrispMessageSnapshot(it) }.getOrNull() }
+        val alignRight = snapshot?.alignRight ?: false
+
+        // Apply real GPU Gaussian blur on the full activity decor view behind the PopupWindow
+        val blurTarget = activity.window?.decorView ?: activity.findViewById<ViewGroup>(android.R.id.content)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurTarget != null) {
+            runCatching {
+                blurTarget.setRenderEffect(
+                    RenderEffect.createBlurEffect(28f, 28f, Shader.TileMode.CLAMP)
+                )
+                popupBlurTargets[popup] = WeakReference(blurTarget)
             }
         }
-        val row = selectedRow ?: return null
-        if (row.width <= 0 || row.height <= 0) return null
 
-        val bmp = Bitmap.createBitmap(row.width, row.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        row.draw(canvas)
-
-        val rootLoc = IntArray(2)
-        val rowLoc = IntArray(2)
-        contentRoot.getLocationInWindow(rootLoc)
-        row.getLocationInWindow(rowLoc)
-
-        val overlay = FrameLayout(activity).apply {
-            tag = "wp_ios27_sharp_msg_overlay"
-            setBackgroundColor(Color.argb(72, 0, 0, 0))
-            isClickable = false
-            isFocusable = false
+        val actionModeBar = activity.findViewById<View>(Utils.getID("action_mode_bar", "id"))
+        if (actionModeBar != null) {
+            popupActionModeBars[popup] = WeakReference(actionModeBar)
+            actionModeBar.animate().cancel()
+            actionModeBar.alpha = 0f
+            actionModeBar.visibility = View.INVISIBLE
         }
-        val iv = ImageView(activity).apply {
-            setImageBitmap(bmp)
-            layoutParams = FrameLayout.LayoutParams(row.width, row.height).apply {
-                leftMargin = (rowLoc[0] - rootLoc[0]).coerceAtLeast(0)
-                topMargin = (rowLoc[1] - rootLoc[1]).coerceAtLeast(0)
+
+        // Extract ContextMenuActionProvider chips if present
+        val ctxScroll = rawContent.findViewWithTag<View>("wp_ios27_ctx_scroll")
+        (ctxScroll?.parent as? ViewGroup)?.removeView(ctxScroll)
+
+        // Extract reactions tray branch so it can sit ABOVE the centered message
+        val trayId = Utils.getID("reactions_tray_layout", "id")
+        val trayView = if (trayId > 0) rawContent.findViewById<View>(trayId) else null
+        val trayBranch = trayView?.let { findDetachableTrayBranch(it, rawContent) }
+        (trayBranch?.parent as? ViewGroup)?.removeView(trayBranch)
+
+        (rawContent.parent as? ViewGroup)?.removeView(rawContent)
+        rawContent.background = null
+        rawContent.setPadding(0, 0, 0, 0)
+
+        val scrimColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (palette.dark) Color.argb(92, 0, 0, 0) else Color.argb(58, 0, 0, 0)
+        } else {
+            if (palette.dark) Color.argb(165, 0, 0, 0) else Color.argb(120, 0, 0, 0)
+        }
+
+        val spotlightRoot = FrameLayout(activity).apply {
+            tag = "wp_ios27_spotlight_root"
+            setBackgroundColor(scrimColor)
+            clipChildren = false
+            clipToPadding = false
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                runCatching { popup.dismiss() }
             }
-            elevation = dp(activity, 12f).toFloat()
-            scaleX = 0.97f
-            scaleY = 0.97f
-            animate()
-                .scaleX(1.02f)
-                .scaleY(1.02f)
-                .setDuration(190L)
-                .setInterpolator(OvershootInterpolator(1.06f))
-                .start()
+            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = Unit
+                override fun onViewDetachedFromWindow(v: View) {
+                    cleanupIosSpotlightPopup(popup)
+                }
+            })
         }
-        overlay.addView(iv)
-        return overlay
+
+        val itemGravity = if (alignRight) Gravity.END else Gravity.START
+        val column = LinearLayout(activity).apply {
+            tag = "wp_ios27_spotlight_col"
+            orientation = LinearLayout.VERTICAL
+            gravity = itemGravity
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(activity, 16f), dp(activity, 24f), dp(activity, 16f), dp(activity, 24f))
+        }
+
+        // 1) TOP: Reaction tray above the centered message
+        if (trayBranch != null) {
+            val targetTray = trayView ?: trayBranch
+            applyGlassSheet(targetTray, palette, 28f, topOnly = false)
+            if (trayBranch !== targetTray) {
+                trayBranch.background = null
+            }
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = itemGravity
+                bottomMargin = dp(activity, 10f)
+            }
+            column.addView(trayBranch, lp)
+        }
+
+        // 2) MIDDLE: Crisp unblurred centered message bubble
+        var msgView: ImageView? = null
+        if (snapshot != null) {
+            val maxBubbleH = (screenH * 0.34f).toInt().coerceAtLeast(dp(activity, 120f))
+            val maxBubbleW = (screenW - dp(activity, 32f)).coerceAtLeast(dp(activity, 160f))
+            val iv = ImageView(activity).apply {
+                tag = "wp_ios27_sharp_msg_overlay"
+                setImageBitmap(snapshot.bitmap)
+                adjustViewBounds = true
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                maxHeight = maxBubbleH
+                maxWidth = maxBubbleW
+                elevation = dp(activity, 10f).toFloat()
+                isClickable = true
+                setOnClickListener {
+                    // Absorb tap on focused bubble
+                }
+            }
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = itemGravity
+            }
+            column.addView(iv, lp)
+            msgView = iv
+        }
+
+        // 3) BOTTOM: Liquid Glass context action menu below the centered message
+        val menuCards = mutableListOf<View>()
+        findContextMenuCards(rawContent, null, menuCards)
+        val dangerColor = if (palette.dark) 0xFFFF453A.toInt() else 0xFFFF3B30.toInt()
+        val maxMenuH = (screenH * 0.36f).toInt().coerceAtLeast(dp(activity, 180f))
+
+        if (menuCards.isNotEmpty()) {
+            for (card in menuCards) {
+                applyGlassSheet(card, palette, 22f, topOnly = false)
+                card.setPadding(
+                    card.paddingLeft.coerceAtLeast(dp(card.context, 4f)),
+                    card.paddingTop.coerceAtLeast(dp(card.context, 4f)),
+                    card.paddingRight.coerceAtLeast(dp(card.context, 4f)),
+                    card.paddingBottom.coerceAtLeast(dp(card.context, 4f))
+                )
+                if (card is ViewGroup) {
+                    styleContextMenuItems(card, palette, dangerColor)
+                    card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                        styleContextMenuItems(card, palette, dangerColor)
+                    }
+                }
+            }
+            val menuHolder = FrameLayout(activity).apply {
+                clipChildren = false
+                clipToPadding = false
+                addView(
+                    rawContent,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                )
+                addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+                    if (bottom - top > maxMenuH) {
+                        val lp = v.layoutParams
+                        if (lp != null && lp.height != maxMenuH) {
+                            lp.height = maxMenuH
+                            v.layoutParams = lp
+                        }
+                    }
+                }
+            }
+            val menuLp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = itemGravity
+                topMargin = dp(activity, 10f)
+            }
+            column.addView(menuHolder, menuLp)
+        } else if (rawContent.childCount > 0) {
+            val menuLp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = itemGravity
+                topMargin = dp(activity, 10f)
+            }
+            column.addView(rawContent, menuLp)
+        }
+
+        // 4) Extra WhatsPosed context action chips (if any) neatly beneath the menu
+        if (ctxScroll != null) {
+            val chipLp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = itemGravity
+                topMargin = dp(activity, 8f)
+            }
+            column.addView(ctxScroll, chipLp)
+        }
+
+        spotlightRoot.addView(
+            column,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL
+            )
+        )
+
+        popup.contentView = spotlightRoot
+        popup.width = WindowManager.LayoutParams.MATCH_PARENT
+        popup.height = WindowManager.LayoutParams.MATCH_PARENT
+        popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        popup.isFocusable = true
+        popup.isOutsideTouchable = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { popup.isClippingEnabled = false }
+        }
+
+        // Smooth iOS Spotlight entrance: scrim fade + message glide to center + tray & menu spring
+        spotlightRoot.alpha = 0f
+        spotlightRoot.animate()
+            .alpha(1f)
+            .setDuration(170L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        spotlightRoot.post {
+            if (msgView != null && snapshot != null) {
+                val loc = IntArray(2)
+                msgView.getLocationInWindow(loc)
+                val deltaY = (snapshot.origTop - loc[1]).toFloat().coerceIn(-screenH * 0.45f, screenH * 0.45f)
+                msgView.translationY = deltaY
+                msgView.scaleX = 0.95f
+                msgView.scaleY = 0.95f
+                msgView.animate()
+                    .translationY(0f)
+                    .scaleX(1.01f)
+                    .scaleY(1.01f)
+                    .setDuration(240L)
+                    .setInterpolator(OvershootInterpolator(0.85f))
+                    .start()
+            }
+            if (trayBranch != null) {
+                animateIosSpringIn(trayBranch)
+            }
+            for (card in menuCards) {
+                animateIosSpringIn(card)
+                if (card is ViewGroup) {
+                    styleContextMenuItems(card, palette, dangerColor)
+                }
+            }
+            if (ctxScroll != null) {
+                animateIosSpringIn(ctxScroll)
+            }
+        }
+        return true
     }
 
-    private fun styleIos27ContextMenuContent(root: ViewGroup, palette: IosPalette) {
-        tryApplyWindowBlur(root)
-
-        val trayId = Utils.getID("reactions_tray_layout", "id")
-        val tray = if (trayId > 0) root.findViewById<View>(trayId) else null
-        if (tray != null) {
-            applyGlassSheet(tray, palette, 28f, topOnly = false)
-            animateIosSpringIn(tray)
+    private fun cleanupIosSpotlightPopup(popup: PopupWindow) {
+        val blurTarget = popupBlurTargets.remove(popup)?.get()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurTarget != null) {
+            runCatching { blurTarget.setRenderEffect(null) }
         }
+        val actionBar = popupActionModeBars.remove(popup)?.get()
+        if (actionBar != null) {
+            actionBar.animate().cancel()
+            actionBar.alpha = 1f
+            actionBar.visibility = View.VISIBLE
+        }
+        popupAnchorViews.remove(popup)
+        popupTransformed.remove(popup)
+    }
 
-        val menuCards = mutableListOf<View>()
-        findContextMenuCards(root, tray, menuCards)
-        val dangerColor = if (palette.dark) 0xFFFF453A.toInt() else 0xFFFF3B30.toInt()
+    private fun findSelectedMessageRow(activity: Activity, anchor: View?, ctorView: View?): View? {
+        val list = (activity.findViewById<View>(android.R.id.list) as? ViewGroup)
+            ?: findConversationList(activity.findViewById(android.R.id.content))
+            ?: return null
 
-        for (card in menuCards) {
-            applyGlassSheet(card, palette, 22f, topOnly = false)
-            card.setPadding(
-                card.paddingLeft.coerceAtLeast(dp(card.context, 4f)),
-                card.paddingTop.coerceAtLeast(dp(card.context, 4f)),
-                card.paddingRight.coerceAtLeast(dp(card.context, 4f)),
-                card.paddingBottom.coerceAtLeast(dp(card.context, 4f))
-            )
-            if (card is ViewGroup) {
-                styleContextMenuItems(card, palette, dangerColor)
+        fun rowOf(candidate: View?): View? {
+            var cur = candidate
+            var depth = 0
+            while (cur != null && depth < 14) {
+                if (cur.parent === list) return cur
+                cur = cur.parent as? View
+                depth++
             }
-            animateIosSpringIn(card)
+            return null
         }
+
+        rowOf(anchor)?.let { return it }
+        rowOf(ctorView)?.let { return it }
+
+        for (i in 0 until list.childCount) {
+            val child = list.getChildAt(i)
+            if (child.isActivated || child.isSelected || hasSelectedDescendant(child)) {
+                return child
+            }
+        }
+        return null
+    }
+
+    private fun hasSelectedDescendant(view: View): Boolean {
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val c = view.getChildAt(i)
+                if (c.isActivated || c.isSelected || hasSelectedDescendant(c)) return true
+            }
+        }
+        return false
+    }
+
+    private fun findConversationList(root: View?): ViewGroup? {
+        if (root == null) return null
+        if (root is ListView || isRecyclerView(root)) return root as ViewGroup
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                findConversationList(root.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun captureCrispMessageSnapshot(row: View): MessageSnapshot? {
+        if (row.width <= 0 || row.height <= 0) return null
+        val rowLoc = IntArray(2)
+        row.getLocationInWindow(rowLoc)
+
+        val savedBg = row.background
+        val savedFg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) row.foreground else null
+        val hiddenOverlays = mutableListOf<Pair<View, Float>>()
+
+        val rawBmp = Bitmap.createBitmap(row.width, row.height, Bitmap.Config.ARGB_8888)
+        try {
+            row.background = null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) row.foreground = null
+            if (row is ViewGroup) {
+                for (i in 0 until row.childCount) {
+                    val c = row.getChildAt(i)
+                    val entry = getEntryName(c).lowercase(Locale.ROOT)
+                    if (entry.contains("selection") || entry.contains("highlight") || entry.contains("scrim")) {
+                        hiddenOverlays.add(c to c.alpha)
+                        c.alpha = 0f
+                    }
+                }
+            }
+            val canvas = Canvas(rawBmp)
+            row.draw(canvas)
+        } finally {
+            row.background = savedBg
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) row.foreground = savedFg
+            for ((v, a) in hiddenOverlays) {
+                v.alpha = a
+            }
+        }
+
+        val w = rawBmp.width
+        val h = rawBmp.height
+        val pixels = IntArray(w * h)
+        rawBmp.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+        val step = 2
+        var y = 0
+        while (y < h) {
+            val rowOffset = y * w
+            var x = 0
+            while (x < w) {
+                val a = (pixels[rowOffset + x] ushr 24) and 0xFF
+                if (a > 24) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+                x += step
+            }
+            y += step
+        }
+
+        if (maxX <= minX + 8 || maxY <= minY + 8) {
+            return MessageSnapshot(rawBmp, rowLoc[1], alignRight = false)
+        }
+
+        val pad = dp(row.context, 2f)
+        val left = (minX - pad).coerceAtLeast(0)
+        val top = (minY - pad).coerceAtLeast(0)
+        val right = (maxX + pad + 1).coerceAtMost(w)
+        val bottom = (maxY + pad + 1).coerceAtMost(h)
+        val cropW = (right - left).coerceAtLeast(1)
+        val cropH = (bottom - top).coerceAtLeast(1)
+        val alignRight = ((left + right) * 0.5f) > (w * 0.52f)
+
+        val cropped = Bitmap.createBitmap(rawBmp, left, top, cropW, cropH)
+        if (cropped !== rawBmp) {
+            rawBmp.recycle()
+        }
+        return MessageSnapshot(cropped, rowLoc[1] + top, alignRight)
+    }
+
+    private fun findDetachableTrayBranch(tray: View, root: ViewGroup): View {
+        var cur: View = tray
+        while (true) {
+            val parent = cur.parent as? ViewGroup ?: break
+            if (parent === root) break
+            if (containsMenuList(parent)) break
+            if (parent.childCount > 1) break
+            cur = parent
+        }
+        return cur
+    }
+
+    private fun containsMenuList(view: View): Boolean {
+        val cls = view.javaClass.name
+        if (cls.contains("RecyclerView") || cls.contains("DropDown") || view is ListView) return true
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                if (containsMenuList(view.getChildAt(i))) return true
+            }
+        }
+        return false
     }
 
     private fun findContextMenuCards(node: View, tray: View?, out: MutableList<View>) {
@@ -298,7 +681,6 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                     resolveSfForTypeface(child.typeface)?.let { child.typeface = it }
                 }
                 is ImageView -> {
-                    // Kirmizi sil satirindaki ikonu da uyumlu renklendir
                     val parentRow = child.parent as? ViewGroup
                     val hasDeleteText = parentRow?.let { rowContainsDeleteText(it) } == true
                     child.imageTintList = ColorStateList.valueOf(
@@ -319,34 +701,6 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             }
         }
         return false
-    }
-
-    private fun centerSelectedMessageInList(activity: Activity) {
-        val list = activity.findViewById<View>(android.R.id.list) as? ViewGroup ?: return
-        var selectedRow: View? = null
-        for (i in 0 until list.childCount) {
-            val child = list.getChildAt(i)
-            if (child.isActivated || child.isSelected) {
-                selectedRow = child
-                break
-            }
-        }
-        val row = selectedRow ?: return
-        val listLoc = IntArray(2)
-        val rowLoc = IntArray(2)
-        list.getLocationInWindow(listLoc)
-        row.getLocationInWindow(rowLoc)
-        val rowCenterY = rowLoc[1] + row.height / 2
-        val targetCenterY = (activity.resources.displayMetrics.heightPixels * 0.42f).toInt()
-        val deltaY = rowCenterY - targetCenterY
-        if (kotlin.math.abs(deltaY) < dp(activity, 24f)) return
-        when (list) {
-            is android.widget.AbsListView -> list.smoothScrollBy(deltaY, 220)
-            else -> runCatching {
-                list.javaClass.getMethod("smoothScrollBy", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-                    .invoke(list, 0, deltaY)
-            }
-        }
     }
 
     private fun animateIosSpringIn(view: View) {
@@ -405,7 +759,6 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 before {
                     val tv = instance as? TextView ?: return@before
                     val orig = args[0] as? Typeface
-                    // Skip private-use icon fonts if any exist
                     val txt = tv.text
                     if (!txt.isNullOrEmpty() && txt.length <= 2 && txt[0].code in 0xE000..0xF8FF) {
                         return@before
@@ -420,6 +773,9 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
     private fun loadConfig(): Config = Config(
         oledCanvas = xprefs.getBoolean("ios27_oled_canvas", true),
         largeHeaderAndSearch = xprefs.getBoolean("ios27_header_search", true),
+        translucentHomeHeader = xprefs.getBoolean("ios27_translucent_header", true),
+        dockSearchBar = xprefs.getBoolean("ios27_dock_search", true),
+        hideExtraHeaderIcons = xprefs.getBoolean("ios27_hide_extra_icons", false),
         glassOverlays = xprefs.getBoolean("ios27_glass_overlays", true),
         glassFabs = xprefs.getBoolean("ios27_glass_fabs", true),
         iosTypography = xprefs.getBoolean("ios27_typography", true),
@@ -459,7 +815,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 surfaceElevated = 0xFFFFFFFF.toInt(),
                 glassTop = 0xECFFFFFF.toInt(),
                 glassBottom = 0xDCF2F4F8.toInt(),
-                glassBorder = 0x55000000.let { 0x66FFFFFF },
+                glassBorder = 0x66FFFFFF,
                 glassSpecular = 0x80FFFFFF.toInt(),
                 accentGreen = 0xFF25D366.toInt(),
                 accentBlue = 0xFF007AFF.toInt(),
@@ -512,11 +868,6 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         content.postDelayed({ pass() }, 650L)
     }
 
-    /**
-     * Builds the authentic 2-tier iOS WhatsApp Home header:
-     * Row 1: Left frosted (...) button  |  Right frosted camera + bright green (+) button
-     * Row 2: Large bold SF Pro Display title ("Sohbetler" / "Chats", dynamically synced with active tab)
-     */
     private fun installAuthenticIosHomeHeader(activity: Activity, palette: IosPalette, config: Config) {
         val toolbarId = Utils.getID("toolbar", "id")
         val toolbar = if (toolbarId > 0) activity.findViewById<ViewGroup>(toolbarId) else null
@@ -524,7 +875,12 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
 
         toolbar.elevation = 0f
         toolbar.stateListAnimator = null
-        toolbar.setBackgroundColor(palette.canvas)
+        toolbar.outlineProvider = null
+        if (config.translucentHomeHeader) {
+            toolbar.background = null
+        } else {
+            toolbar.setBackgroundColor(palette.canvas)
+        }
 
         // Hide original WhatsApp logo & small toolbar title
         val logoId = Utils.getID("toolbar_logo", "id")
@@ -542,16 +898,16 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             }
         }
 
-        // Organize ActionMenuView: keep Camera/Search on top-right, tuck extra tool icons into (...) Liquid Glass menu
+        // Organize ActionMenuView
         val actionMenu = findActionMenuView(toolbar)
         if (actionMenu != null) {
-            organizeIosActionMenu(activity, toolbar, actionMenu, palette)
+            organizeIosActionMenu(activity, toolbar, actionMenu, palette, config)
             if (styledViews.add(actionMenu)) {
                 actionMenu.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
                     override fun onChildViewAdded(parent: View?, child: View?) {
                         actionMenu.post {
                             if (!activity.isFinishing && !activity.isDestroyed) {
-                                organizeIosActionMenu(activity, toolbar, actionMenu, resolvePalette(activity, config))
+                                organizeIosActionMenu(activity, toolbar, actionMenu, resolvePalette(activity, config), config)
                             }
                         }
                     }
@@ -562,7 +918,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
 
         val btnSize = dp(activity, 34f)
 
-        // Left circular (...) glass pill -> opens Liquid Glass menu with tucked icons + WhatsApp native overflow
+        // Left circular (...) glass pill
         val moreBtn = toolbar.findViewWithTag<ImageView>("wp_ios27_more_btn") ?: ImageView(activity).apply {
             tag = "wp_ios27_more_btn"
             scaleType = ImageView.ScaleType.CENTER
@@ -589,7 +945,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             toolbar.setPadding(toolbar.paddingLeft, toolbar.paddingTop, targetPadRight, toolbar.paddingBottom)
         }
 
-        // Right circular bright iOS green (+) button pinned cleanly to far-right edge (R8-proof)
+        // Right circular bright iOS green (+) button
         val plusBtn = toolbar.findViewWithTag<ImageView>("wp_ios27_plus_btn") ?: ImageView(activity).apply {
             tag = "wp_ios27_plus_btn"
             setImageDrawable(IosPlusDrawable(if (palette.dark) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()))
@@ -615,12 +971,8 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         }
         toolbar.post { pinPlusToRight() }
         if (styledViews.add(plusBtn)) {
-            toolbar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                pinPlusToRight()
-            }
-            plusBtn.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                pinPlusToRight()
-            }
+            toolbar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> pinPlusToRight() }
+            plusBtn.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> pinPlusToRight() }
         }
 
         // Row 2: Large bold SF Pro Display Title below toolbar
@@ -629,7 +981,17 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             syncLargeTitleWithBottomNav(activity, titleView)
         }
 
-        // Hide bottom-right Android FAB on HomeActivity (its action now lives in the top-right green + button)
+        // Strip opaque panel behind top bar & apply lightweight pinned-bar translucent surface
+        applyHomeHeaderSurface(activity, toolbar, titleView, palette, config)
+
+        // Optional horizontal Liquid Glass search bar right above the floating bottom dock
+        if (config.dockSearchBar) {
+            ensureDockSearchBar(activity, toolbar, palette, config)
+        } else {
+            removeDockSearchBar(activity)
+        }
+
+        // Hide bottom-right Android FAB on HomeActivity
         findHomeFab(activity)?.let { fab ->
             fab.alpha = 0f
             fab.scaleX = 0.01f
@@ -639,6 +1001,314 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         }
 
         installedHeaders.add(activity)
+    }
+
+    private fun findHomeHeaderRoot(toolbar: ViewGroup): ViewGroup {
+        var headerRoot: ViewGroup = toolbar
+        var parent: ViewGroup? = toolbar.parent as? ViewGroup
+        var depth = 0
+        while (parent != null && depth < 5) {
+            val isVertLinear = parent is LinearLayout && parent.orientation == LinearLayout.VERTICAL
+            val simpleName = parent.javaClass.simpleName
+            val entry = getEntryName(parent).lowercase(Locale.ROOT)
+            val isHeaderWrap = isVertLinear ||
+                simpleName.contains("AppBarLayout", ignoreCase = true) ||
+                entry in TOP_BAR_NAMES ||
+                entry.contains("toolbar") ||
+                entry.contains("header") ||
+                entry.contains("appbar")
+            if (!isHeaderWrap) break
+            headerRoot = parent
+            parent = parent.parent as? ViewGroup
+            depth++
+        }
+        return headerRoot
+    }
+
+    private fun applyHomeHeaderSurface(
+        activity: Activity,
+        toolbar: ViewGroup,
+        titleView: TextView?,
+        palette: IosPalette,
+        config: Config
+    ) {
+        val headerRoot = findHomeHeaderRoot(toolbar)
+
+        // Clear every intermediate wrapper's solid background between toolbar and headerRoot
+        var cur: View? = toolbar
+        while (cur != null && cur !== headerRoot) {
+            cur.background = null
+            cur.elevation = 0f
+            cur.stateListAnimator = null
+            cur.outlineProvider = null
+            cur = cur.parent as? View
+        }
+        titleView?.elevation = 0f
+        titleView?.stateListAnimator = null
+
+        // Strip any opaque placeholder/backdrop children inside headerRoot (the panel behind the top bar)
+        for (i in 0 until headerRoot.childCount) {
+            val c = headerRoot.getChildAt(i)
+            val tag = c.tag?.toString().orEmpty()
+            if (tag.startsWith("wp_ios27_")) continue
+            val entry = getEntryName(c).lowercase(Locale.ROOT)
+            if (entry.contains("placeholder") || entry.contains("scrim") ||
+                entry.contains("backdrop") || entry.contains("background") ||
+                entry.contains("toolbar_holder") || entry.contains("toolbar_container") ||
+                (c !is ViewGroup && c !is TextView && c !is ImageView)
+            ) {
+                c.background = null
+                c.elevation = 0f
+            } else if (config.translucentHomeHeader && (c === toolbar || entry in TOP_BAR_NAMES || c is LinearLayout)) {
+                c.background = null
+                c.elevation = 0f
+                c.stateListAnimator = null
+            }
+        }
+
+        headerRoot.elevation = 0f
+        headerRoot.stateListAnimator = null
+        headerRoot.outlineProvider = null
+
+        if (config.translucentHomeHeader) {
+            titleView?.background = null
+            val baseRgb = palette.canvas and 0x00FFFFFF
+            val topAlpha = if (palette.dark) 0xD6 else 0xDE
+            val midAlpha = if (palette.dark) 0xBA else 0xC6
+            val botAlpha = if (palette.dark) 0x8A else 0x94
+            val grad = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    (topAlpha shl 24) or baseRgb,
+                    (midAlpha shl 24) or baseRgb,
+                    (botAlpha shl 24) or baseRgb,
+                )
+            )
+            headerRoot.background = grad
+            headerRoot.bringToFront()
+        } else {
+            titleView?.setBackgroundColor(palette.canvas)
+            headerRoot.setBackgroundColor(palette.canvas)
+        }
+    }
+
+    private fun ensureDockSearchBar(
+        activity: Activity,
+        toolbar: ViewGroup,
+        palette: IosPalette,
+        config: Config
+    ) {
+        val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val existing = root.findViewWithTag<LinearLayout>("wp_ios27_dock_search_bar")
+        val isTr = Locale.getDefault().language.equals("tr", ignoreCase = true)
+
+        val pill = existing ?: LinearLayout(activity).apply {
+            tag = "wp_ios27_dock_search_bar"
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipToOutline = true
+            isClickable = true
+            isFocusable = true
+            elevation = dp(activity, 8f).toFloat()
+
+            val icon = ImageView(activity).apply {
+                tag = "wp_ios27_dock_search_icon"
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            val iconSz = dp(activity, 18f)
+            addView(
+                icon,
+                LinearLayout.LayoutParams(iconSz, iconSz).apply {
+                    marginStart = dp(activity, 16f)
+                    marginEnd = dp(activity, 10f)
+                }
+            )
+
+            val label = TextView(activity).apply {
+                tag = "wp_ios27_dock_search_label"
+                text = if (isTr) "Ara" else "Search"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                maxLines = 1
+            }
+            addView(
+                label,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+
+            val sideMargin = dp(activity, xprefs.getInt("fbb_side_margin", 14).coerceAtLeast(14).toFloat())
+            val lp = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(activity, 42f),
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                marginStart = sideMargin
+                marginEnd = sideMargin
+                bottomMargin = dp(activity, 94f)
+            }
+            root.addView(this, lp)
+        }
+
+        val glass = buildGlassDrawable(
+            context = activity,
+            topColor = palette.glassTop,
+            bottomColor = palette.glassBottom,
+            borderColor = palette.glassBorder,
+            specularColor = palette.glassSpecular,
+            radiusDp = 21f,
+            topOnly = false
+        )
+        pill.background = RippleDrawable(ColorStateList.valueOf(palette.ripple), glass, null)
+        pill.findViewWithTag<ImageView>("wp_ios27_dock_search_icon")
+            ?.setImageDrawable(IosSearchDrawable(palette.textSecondary))
+        pill.findViewWithTag<TextView>("wp_ios27_dock_search_label")?.apply {
+            setTextColor(palette.textSecondary)
+            if (config.iosTypography) {
+                ensureSfProFonts()
+                sfMedium?.let { typeface = it }
+            }
+        }
+        pill.setOnClickListener {
+            triggerHomeSearch(activity, toolbar)
+        }
+
+        val syncPos = {
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                syncDockSearchPosition(activity, root, pill)
+            }
+        }
+        pill.post { syncPos() }
+        if (styledViews.add(pill)) {
+            root.viewTreeObserver.addOnGlobalLayoutListener {
+                runCatching { syncPos() }
+            }
+        }
+    }
+
+    private fun removeDockSearchBar(activity: Activity) {
+        val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val existing = root.findViewWithTag<View>("wp_ios27_dock_search_bar") ?: return
+        (existing.parent as? ViewGroup)?.removeView(existing)
+    }
+
+    private fun syncDockSearchPosition(activity: Activity, root: ViewGroup, pill: View) {
+        val navId = Utils.getID("bottom_nav", "id")
+        val nav = if (navId > 0) activity.findViewById<View>(navId) else null
+        val navVisible = nav != null && nav.isShown && nav.visibility == View.VISIBLE && nav.height > 0
+        val imeVisible = ViewCompat.getRootWindowInsets(root)
+            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        val searchActive = isHomeSearchActive(activity)
+        val actionModeVisible = activity.findViewById<View>(Utils.getID("action_mode_bar", "id"))
+            ?.let { it.isShown && it.visibility == View.VISIBLE } == true
+
+        if (!navVisible || imeVisible || searchActive || actionModeVisible) {
+            if (pill.visibility != View.GONE) pill.visibility = View.GONE
+            return
+        }
+
+        if (pill.visibility != View.VISIBLE) pill.visibility = View.VISIBLE
+
+        val rootLoc = IntArray(2)
+        val navLoc = IntArray(2)
+        root.getLocationInWindow(rootLoc)
+        nav!!.getLocationInWindow(navLoc)
+
+        val rootBottom = rootLoc[1] + root.height
+        val spaceBelowNavTop = (rootBottom - navLoc[1]).coerceAtLeast(nav.height)
+        val desiredBottom = spaceBelowNavTop + dp(activity, 10f)
+
+        val lp = pill.layoutParams as? FrameLayout.LayoutParams
+        if (lp != null && kotlin.math.abs(lp.bottomMargin - desiredBottom) > 2) {
+            lp.bottomMargin = desiredBottom
+            pill.layoutParams = lp
+        }
+
+        val navContainer = nav.parent as? View
+        if (navContainer != null) {
+            if (pill.translationY != navContainer.translationY) {
+                pill.translationY = navContainer.translationY
+            }
+            if (pill.alpha != navContainer.alpha) {
+                pill.alpha = navContainer.alpha
+            }
+        }
+        pill.bringToFront()
+    }
+
+    private fun isHomeSearchActive(activity: Activity): Boolean {
+        for (name in arrayOf("search_src_text", "search_view", "toolbar_search", "search_et")) {
+            val id = Utils.getID(name, "id")
+            if (id > 0) {
+                val v = activity.findViewById<View>(id)
+                if (v != null && v.isShown && v.visibility == View.VISIBLE) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun triggerHomeSearch(activity: Activity, toolbar: ViewGroup) {
+        // 1) Try native WhatsApp search pill / search holder
+        for (name in arrayOf("my_search_bar", "search_bar", "search_pill", "search_text", "search_holder")) {
+            val id = Utils.getID(name, "id")
+            if (id <= 0) continue
+            val v = activity.findViewById<View>(id) ?: continue
+            val hit = runCatching {
+                if (v.hasOnClickListeners()) {
+                    v.performClick()
+                } else if (v is ViewGroup) {
+                    var clicked = false
+                    for (i in 0 until v.childCount) {
+                        val c = v.getChildAt(i)
+                        if (c.hasOnClickListeners() && c.performClick()) {
+                            clicked = true
+                            break
+                        }
+                    }
+                    if (!clicked) v.performClick() else true
+                } else {
+                    v.performClick()
+                }
+            }.getOrDefault(false)
+            if (hit) return
+        }
+
+        // 2) Try toolbar menu item (including tucked items)
+        val menu = getToolbarMenu(toolbar)
+        val searchId = Utils.getID("menuitem_search", "id")
+        if (menu != null) {
+            if (searchId > 0 && menu.findItem(searchId) != null) {
+                if (runCatching { menu.performIdentifierAction(searchId, 0) }.getOrDefault(false)) return
+            }
+            for (i in 0 until menu.size()) {
+                val mi = menu.getItem(i)
+                val title = mi.title?.toString().orEmpty().lowercase(Locale.ROOT)
+                if (title.contains("search") || title.contains("ara") ||
+                    title.contains("buscar") || title.contains("rechercher")
+                ) {
+                    if (runCatching { menu.performIdentifierAction(mi.itemId, 0) }.getOrDefault(false)) return
+                    if (runCatching { activity.onOptionsItemSelected(mi) }.getOrDefault(false)) return
+                }
+            }
+        }
+
+        val actionMenu = findActionMenuView(toolbar)
+        if (actionMenu != null) {
+            for (i in 0 until actionMenu.childCount) {
+                val item = actionMenu.getChildAt(i)
+                val mi = extractMenuItem(item) ?: findMenuItemByActionView(toolbar, item)
+                if (isSearchAction(item, mi)) {
+                    triggerMenuEntry(activity, toolbar, TuckedMenuEntry(item, mi, "Search", null))
+                    return
+                }
+            }
+        }
+
+        // 3) Fallback
+        runCatching { activity.onSearchRequested() }
     }
 
     private fun ensureLargeTitleView(
@@ -651,12 +1321,15 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         val existing = root.findViewWithTag<TextView>("wp_ios27_large_title")
         if (existing != null) {
             existing.setTextColor(palette.textPrimary)
-            existing.setBackgroundColor(palette.canvas)
-            existing.post { syncContentBelowLargeHeader(activity, toolbar, existing) }
+            if (config.translucentHomeHeader) {
+                existing.background = null
+            } else {
+                existing.setBackgroundColor(palette.canvas)
+            }
+            existing.post { syncContentBelowLargeHeader(activity, toolbar, existing, config) }
             return existing
         }
 
-        // Walk up from toolbar to find vertical LinearLayout / AppBarLayout
         var childBranch: View = toolbar
         var parent: ViewGroup? = toolbar.parent as? ViewGroup
         var depth = 0
@@ -685,7 +1358,11 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             text = defaultTitle
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
             setTextColor(palette.textPrimary)
-            setBackgroundColor(palette.canvas)
+            if (config.translucentHomeHeader) {
+                background = null
+            } else {
+                setBackgroundColor(palette.canvas)
+            }
             letterSpacing = -0.03f
             setPadding(dp(activity, 16f), 0, dp(activity, 16f), dp(activity, 6f))
             typeface = if (config.iosTypography) {
@@ -703,9 +1380,9 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         )
         targetContainer.addView(tv, idx + 1, lp)
         tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            syncContentBelowLargeHeader(activity, toolbar, tv)
+            syncContentBelowLargeHeader(activity, toolbar, tv, config)
         }
-        tv.post { syncContentBelowLargeHeader(activity, toolbar, tv) }
+        tv.post { syncContentBelowLargeHeader(activity, toolbar, tv, config) }
         return tv
     }
 
@@ -744,24 +1421,15 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         }
     }
 
-    /**
-     * Prevents the added 2nd-tier large title ("Sohbetler") from overlapping the search bar
-     * and cropping the top of IGStatus circles when the header overlays the pager container.
-     */
-    private fun syncContentBelowLargeHeader(activity: Activity, toolbar: ViewGroup, titleView: TextView) {
+    private fun syncContentBelowLargeHeader(
+        activity: Activity,
+        toolbar: ViewGroup,
+        titleView: TextView,
+        config: Config
+    ) {
         val extraH = titleView.height.takeIf { it > 0 } ?: dp(activity, 42f)
-        var headerRoot: View = toolbar
-        var parent: ViewGroup? = toolbar.parent as? ViewGroup
-        var depth = 0
-        while (parent != null && depth < 5) {
-            val isVertLinear = parent is LinearLayout && parent.orientation == LinearLayout.VERTICAL
-            val isAppBar = parent.javaClass.simpleName.contains("AppBarLayout", ignoreCase = true)
-            if (!isVertLinear && !isAppBar) break
-            headerRoot = parent
-            parent = parent.parent as? ViewGroup
-            depth++
-        }
-        val overlayParent = parent ?: return
+        val headerRoot = findHomeHeaderRoot(toolbar)
+        val overlayParent = headerRoot.parent as? ViewGroup ?: return
         if (overlayParent is LinearLayout && overlayParent.orientation == LinearLayout.VERTICAL) return
 
         val headerBottom = headerRoot.bottom
@@ -772,13 +1440,21 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             if (sib.height > 0 && sib.height < dp(activity, 180f)) continue
             val mlp = sib.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
             val baseTop = siblingBaseTopMargin.getOrPut(sib) { mlp.topMargin }
-            // Only shift if the sibling actually starts behind headerRoot (not already pushed below by CoordinatorLayout)
-            val overlapsHeader = headerBottom <= 0 || sib.top < headerBottom - dp(activity, 6f) || mlp.topMargin > baseTop
-            if (overlapsHeader) {
-                val desiredTop = baseTop + extraH
-                if (mlp.topMargin != desiredTop) {
-                    mlp.topMargin = desiredTop
+
+            if (config.translucentHomeHeader) {
+                // Keep pager container flush under the translucent header so chats scroll behind it
+                if (mlp.topMargin != baseTop) {
+                    mlp.topMargin = baseTop
                     sib.layoutParams = mlp
+                }
+            } else {
+                val overlapsHeader = headerBottom <= 0 || sib.top < headerBottom - dp(activity, 6f) || mlp.topMargin > baseTop
+                if (overlapsHeader) {
+                    val desiredTop = baseTop + extraH
+                    if (mlp.topMargin != desiredTop) {
+                        mlp.topMargin = desiredTop
+                        sib.layoutParams = mlp
+                    }
                 }
             }
         }
@@ -844,12 +1520,13 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         activity: Activity,
         toolbar: ViewGroup,
         actionMenu: ViewGroup,
-        palette: IosPalette
+        palette: IosPalette,
+        config: Config
     ) {
         for (i in 0 until actionMenu.childCount) {
             val item = actionMenu.getChildAt(i)
             val menuItem = extractMenuItem(item) ?: findMenuItemByActionView(toolbar, item)
-            val isOverflow = isOverflowMenuChild(item, menuItem, i, actionMenu.childCount)
+            val isOverflow = isOverflowMenuChild(item, menuItem, i, actionMenu.childCount, config)
             if (isOverflow) {
                 item.tag = "wp_ios27_overflow_proxy"
                 item.visibility = View.VISIBLE
@@ -865,14 +1542,17 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 continue
             }
 
-            if (isKeepOnTopRightAction(item, menuItem)) {
+            if (isKeepOnTopRightAction(item, menuItem, config)) {
+                if (item.tag == "wp_ios27_tucked_item") {
+                    item.tag = null
+                    item.visibility = View.VISIBLE
+                }
                 if (item.visibility == View.VISIBLE) {
                     styleIosCircleAction(item, palette, isGreen = false)
                 }
                 continue
             }
 
-            // Tuck extra visible toolbar icons (trash, restart, ghost, eye, etc.) into the (...) popup menu
             if (item.visibility == View.VISIBLE || item.tag == "wp_ios27_tucked_item") {
                 item.tag = "wp_ios27_tucked_item"
                 item.visibility = View.GONE
@@ -880,30 +1560,62 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         }
     }
 
-    private fun isOverflowMenuChild(view: View, menuItem: MenuItem?, index: Int, count: Int): Boolean {
+    private fun isOverflowMenuChild(
+        view: View,
+        menuItem: MenuItem?,
+        index: Int,
+        count: Int,
+        config: Config
+    ): Boolean {
         val cls = view.javaClass.name
         if (cls.contains("Overflow", ignoreCase = true)) return true
-        val desc = view.contentDescription?.toString().orEmpty().lowercase()
+        val desc = view.contentDescription?.toString().orEmpty().lowercase(Locale.ROOT)
         if (desc.contains("more option") || desc.contains("diğer") || desc.contains("seçenek") || desc.contains("overflow")) {
             return true
         }
-        return menuItem == null && index == count - 1 && !isKeepOnTopRightAction(view, null)
+        return menuItem == null && index == count - 1 && !isKeepOnTopRightAction(view, null, config)
     }
 
-    private fun isKeepOnTopRightAction(view: View, menuItem: MenuItem?): Boolean {
-        val entry = getEntryName(view).lowercase()
-        val desc = view.contentDescription?.toString().orEmpty().lowercase()
+    private fun isSearchAction(view: View, menuItem: MenuItem?): Boolean {
+        val searchId = Utils.getID("menuitem_search", "id")
+        if (searchId > 0 && (view.id == searchId || menuItem?.itemId == searchId)) return true
+        val entry = getEntryName(view).lowercase(Locale.ROOT)
+        val desc = view.contentDescription?.toString().orEmpty().lowercase(Locale.ROOT)
+        val title = menuItem?.title?.toString().orEmpty().lowercase(Locale.ROOT)
+        val combined = "$entry $desc $title"
+        return entry.contains("search") || desc == "ara" || title == "ara" ||
+            combined.contains("search") || combined.contains("arama")
+    }
+
+    private fun isKeepOnTopRightAction(view: View, menuItem: MenuItem?, config: Config): Boolean {
+        if (menuItem?.itemId == 0x57505154) {
+            return !config.hideExtraHeaderIcons
+        }
+        val entry = getEntryName(view).lowercase(Locale.ROOT)
+        val desc = view.contentDescription?.toString().orEmpty().lowercase(Locale.ROOT)
         val tooltip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            view.tooltipText?.toString().orEmpty().lowercase()
+            view.tooltipText?.toString().orEmpty().lowercase(Locale.ROOT)
         } else ""
-        val title = menuItem?.title?.toString().orEmpty().lowercase()
-        if (menuItem?.itemId == 0x57505154) return true
+        val title = menuItem?.title?.toString().orEmpty().lowercase(Locale.ROOT)
+        val combined = "$entry $desc $tooltip $title"
+
+        if (config.hideExtraHeaderIcons && (
+                combined.contains("qr") || combined.contains("scan") ||
+                combined.contains("barcode") || combined.contains("quick_tool") ||
+                combined.contains("meta_ai") || combined.contains("meta ai")
+            )
+        ) {
+            return false
+        }
+
+        if (isSearchAction(view, menuItem)) {
+            return !config.dockSearchBar
+        }
+
         val camId = Utils.getID("menuitem_camera", "id")
         if (camId > 0 && (view.id == camId || menuItem?.itemId == camId)) return true
-        val combined = "$entry $desc $tooltip $title"
         return combined.contains("camera") || combined.contains("kamera") ||
-            combined.contains("caméra") || combined.contains("cámara") ||
-            entry.contains("menuitem_search")
+            combined.contains("caméra") || combined.contains("cámara")
     }
 
     private fun collectTuckedEntries(activity: Activity, toolbar: ViewGroup): List<TuckedMenuEntry> {
@@ -1288,30 +2000,39 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             return
         }
 
-        // 2) Top bar background
+        // 2) Top bar background (preserve translucent Home header when enabled)
         if (config.largeHeaderAndSearch && !isConv && isTopBarContainer(view, entry)) {
             view.elevation = 0f
             view.stateListAnimator = null
-            view.setBackgroundColor(
-                if (isInfo || isSettings) {
-                    if (palette.dark) palette.canvas else palette.surface
-                } else {
-                    palette.canvas
-                }
-            )
+            if (!(isHome && config.translucentHomeHeader)) {
+                view.setBackgroundColor(
+                    if (isInfo || isSettings) {
+                        if (palette.dark) palette.canvas else palette.surface
+                    } else {
+                        palette.canvas
+                    }
+                )
+            }
         }
 
-        // 3) Search pill (clean iOS frosted capsule)
+        // 3) Search pill (hide redundant top search when dock search bar is active)
         if (config.largeHeaderAndSearch && !isConv) {
             if (entry in SEARCH_WRAPPER_NAMES) {
                 view.setBackgroundColor(Color.TRANSPARENT)
                 view.elevation = 0f
+                if (isHome && config.dockSearchBar && !isHomeSearchActive(activity)) {
+                    view.visibility = View.GONE
+                }
             } else if (entry in SEARCH_PILL_NAMES) {
-                styleIosSearchPill(view, palette)
+                if (isHome && config.dockSearchBar && !isHomeSearchActive(activity)) {
+                    view.visibility = View.GONE
+                } else {
+                    styleIosSearchPill(view, palette)
+                }
             }
         }
 
-        // 4) Main lists background
+        // 4) Main lists background + clean scroll-under header & dock-search padding on Home
         if (!isConv && (view is ListView || isRecyclerView(view))) {
             val bg = if (isInfo || isSettings) {
                 if (palette.dark) palette.canvas else palette.surface
@@ -1319,6 +2040,24 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 palette.canvas
             }
             view.setBackgroundColor(bg)
+            if (isHome && view is ViewGroup) {
+                val extraTop = if (config.largeHeaderAndSearch && config.translucentHomeHeader) {
+                    val tv = activity.findViewById<ViewGroup>(android.R.id.content)
+                        ?.findViewWithTag<View>("wp_ios27_large_title")
+                    (tv?.height ?: 0).takeIf { it > 0 } ?: dp(activity, 42f)
+                } else 0
+                val extraBot = if (config.largeHeaderAndSearch && config.dockSearchBar) dp(activity, 54f) else 0
+                if (extraTop > 0 || extraBot > 0) {
+                    val baseTop = listBasePadTop.getOrPut(view) { view.paddingTop }
+                    val baseBot = listBasePadBottom.getOrPut(view) { view.paddingBottom }
+                    val targetTop = baseTop + extraTop
+                    val targetBot = baseBot + extraBot
+                    view.clipToPadding = false
+                    if (view.paddingTop != targetTop || view.paddingBottom != targetBot) {
+                        view.setPadding(view.paddingLeft, targetTop, view.paddingRight, targetBot)
+                    }
+                }
+            }
             if (view is ListView) {
                 val div = ColorDrawable(palette.divider)
                 view.divider = if (isHome) InsetDrawable(div, dp(view.context, 76f), 0, 0, 0) else div
@@ -1377,7 +2116,6 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             }
         }
 
-        // Liquid Glass overlays: reaction tray, dialogs, bottom sheets, context/overflow menus
         if (config.glassOverlays && isGlassOverlay(view, entry)) {
             val isReaction = entry.contains("reaction", ignoreCase = true)
             val topOnly = entry.contains("bottom_sheet", ignoreCase = true) ||
@@ -1404,7 +2142,15 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         }
 
         if (config.largeHeaderAndSearch && !isConv && entry in SEARCH_PILL_NAMES) {
-            view.post { runCatching { styleIosSearchPill(view, palette) } }
+            view.post {
+                runCatching {
+                    if (isHome && config.dockSearchBar && activity != null && !isHomeSearchActive(activity)) {
+                        view.visibility = View.GONE
+                    } else {
+                        styleIosSearchPill(view, palette)
+                    }
+                }
+            }
             return
         }
     }
@@ -1610,9 +2356,37 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
+    private class IosSearchDrawable(color: Int) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+            paint.strokeWidth = (w * 0.11f).coerceAtLeast(2.4f)
+            val r = w * 0.29f
+            val cx = bounds.left + w * 0.42f
+            val cy = bounds.top + h * 0.42f
+            canvas.drawCircle(cx, cy, r, paint)
+            val offset = r * 0.72f
+            canvas.drawLine(
+                cx + offset, cy + offset,
+                bounds.left + w * 0.86f, bounds.top + h * 0.86f,
+                paint
+            )
+        }
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(cf: ColorFilter?) { paint.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
     private fun isGlassOverlay(view: View, entry: String): Boolean {
         if (entry in GLASS_OVERLAY_NAMES) return true
-        val lower = entry.lowercase()
+        val lower = entry.lowercase(Locale.ROOT)
         if (lower == "reaction_tray" ||
             lower == "reactions_tray_layout" ||
             lower == "reaction_bar" ||
@@ -1641,7 +2415,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
     }
 
     private fun isLikelyDivider(view: View, entry: String): Boolean {
-        val lower = entry.lowercase()
+        val lower = entry.lowercase(Locale.ROOT)
         if (lower.contains("divider") || lower.contains("separator") || lower.contains("hairline")) {
             return view !is ViewGroup || view.childCount == 0
         }
@@ -1708,7 +2482,8 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
 
     companion object {
         private val TOP_BAR_NAMES = setOf(
-            "toolbar", "header", "app_bar", "appbar", "title_bar", "action_bar"
+            "toolbar", "header", "app_bar", "appbar", "title_bar", "action_bar",
+            "toolbar_holder", "toolbar_container", "header_placeholder"
         )
         private val SEARCH_WRAPPER_NAMES = setOf(
             "search_holder", "search_bar_container", "my_search_bar_container"

@@ -24,8 +24,8 @@ class BubbleColors(loader: ClassLoader, preferences: SharedPreferences) :
         val miuixBubbles = isMiuix && xprefs.getBoolean("miuix_bubbles", true)
         val skeuoBubbles = isSkeuo && xprefs.getBoolean("skeuoui_bubbles", true)
         val miuixGreen = xprefs.getString("miuix_accent_mode", "blue") == "green"
-        val bubbleColor = !isIos27 && !isMiuix && !isSkeuo && xprefs.getBoolean("bubble_color", false)
-        val propEnabled = !isIos27 && !isMiuix && !isSkeuo && properties.getProperty("bubble_colors") == "true"
+        val bubbleColor = xprefs.getBoolean("bubble_color", false)
+        val propEnabled = properties.getProperty("bubble_colors") == "true"
 
         if (!ios27Bubbles && !miuixBubbles && !skeuoBubbles && !bubbleColor && !propEnabled) return
 
@@ -38,6 +38,7 @@ class BubbleColors(loader: ClassLoader, preferences: SharedPreferences) :
         else 0
 
         fun resolveRightColor(): Int = when {
+            manualRightColor != 0 -> manualRightColor
             skeuoBubbles -> if (DesignUtils.isNightMode()) 0xFF2B6B22.toInt() else 0xFFA2E65C.toInt()
             ios27Bubbles -> if (DesignUtils.isNightMode()) 0xFF005C4B.toInt() else 0xFFD9FDD3.toInt()
             miuixBubbles -> if (miuixGreen) {
@@ -45,14 +46,15 @@ class BubbleColors(loader: ClassLoader, preferences: SharedPreferences) :
             } else {
                 if (DesignUtils.isNightMode()) 0xFF134886.toInt() else 0xFFDCEBFF.toInt()
             }
-            else -> manualRightColor
+            else -> 0
         }
 
         fun resolveLeftColor(): Int = when {
+            manualLeftColor != 0 -> manualLeftColor
             skeuoBubbles -> if (DesignUtils.isNightMode()) 0xFF2D323B.toInt() else 0xFFECEFF4.toInt()
             ios27Bubbles -> if (DesignUtils.isNightMode()) 0xFF202224.toInt() else 0xFFFFFFFF.toInt()
             miuixBubbles -> if (DesignUtils.isNightMode()) 0xFF222428.toInt() else 0xFFF4F6FA.toInt()
-            else -> manualLeftColor
+            else -> 0
         }
 
         val dateWrapper = loadBallonDateDrawable(classLoader)

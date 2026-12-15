@@ -735,7 +735,7 @@
     <string name="ios27_tweak_floating_bar">Fine-tune Liquid Glass bottom bar</string>
     <string name="theme_tools_section_title">Bar, Colors &amp; Bubbles</string>
     <string name="theme_manual_colors_title">Manual Colors, Monet &amp; Bubbles</string>
-    <string name="theme_ios27_conflict_note">iOS 27 automatically overrides Monet, manual colors, custom toolbar &amp; custom bubble colors so nothing clashes.</string>
+    <string name="theme_ios27_conflict_note">iOS 27 automatically overrides Monet, manual accent colors &amp; custom toolbar so nothing clashes. Custom bubble colors remain supported.</string>
     <string name="wpfb_preset_material_pill">Material You Pill</string>
     <string name="wpfb_preset_material_pill_sum">Dynamic Monet capsule with a full-height active pill wrapping icon &amp; label</string>
     <string name="theme_miuix_title">MIUIx (MIUI 12–14)</string>
@@ -940,4 +940,7 @@
     <string name="cover_photo_original_unavailable">Original not available, saving the image shown</string>
     <string name="remove_caption_limit_title">Remove media caption limit</string>
     <string name="remove_caption_limit_sum">Remove the 1024-character limit on photo, video, and document captions</string>
+    <string name="ios27_opt_translucent_header">Translucent Home header (pinned-bar style)</string>
+    <string name="ios27_opt_dock_search">Liquid Glass search bar above bottom dock</string>
+    <string name="ios27_opt_hide_extra_icons">Hide extra top-bar icons (Grid / QR) into (...) menu</string>
 </resources>
