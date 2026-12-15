@@ -268,11 +268,10 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             ?: rawContent.findViewWithTag<View>("wp_ios27_ctx_scroll")
         (ctxScroll?.parent as? ViewGroup)?.removeView(ctxScroll)
 
-        // Tepki tepsisini (tray) menu listesinden ayir, ama root'un kendisiyse sokme
+        // Yalnizca reactions_tray_layout'u ayir; ust kapsayici ve aksiyon menusu mesajin altinda kalir
         val trayId = Utils.getID("reactions_tray_layout", "id")
         val trayView = if (trayId > 0) rawContent.findViewById<View>(trayId) else null
-        val trayBranch = trayView?.let { findDetachableTrayBranch(it, rawContent) }
-            ?.takeIf { it !== rawContent }
+        val trayBranch = trayView?.takeIf { it !== rawContent }
         (trayBranch?.parent as? ViewGroup)?.removeView(trayBranch)
 
         (rawContent.parent as? ViewGroup)?.removeView(rawContent)
@@ -370,13 +369,19 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         }
 
         // 3) BOTTOM: Liquid Glass context action menu below the centered message
-        val menuCards = mutableListOf<View>()
-        findContextMenuCards(rawContent, null, menuCards)
         val dangerColor = if (palette.dark) 0xFFFF453A.toInt() else 0xFFFF3B30.toInt()
         val maxMenuH = (screenH * 0.36f).toInt().coerceAtLeast(dp(activity, 180f))
+        val menuCards = mutableListOf<View>()
 
-        if (menuCards.isNotEmpty()) {
+        val restyleMenu: () -> Unit = {
+            menuCards.clear()
+            findContextMenuCards(rawContent, null, menuCards)
+            if (menuCards.isEmpty()) {
+                findFallbackMenuCard(rawContent)?.let { menuCards.add(it) }
+            }
+            resetMenuVerticalOffsets(rawContent)
             for (card in menuCards) {
+                clearParentDarkBackdrops(card, rawContent)
                 applyGlassSheet(card, palette, 22f, topOnly = false)
                 card.setPadding(
                     card.paddingLeft.coerceAtLeast(dp(card.context, 4f)),
@@ -384,62 +389,50 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                     card.paddingRight.coerceAtLeast(dp(card.context, 4f)),
                     card.paddingBottom.coerceAtLeast(dp(card.context, 4f))
                 )
-                if (card is ViewGroup) {
-                    styleContextMenuItems(card, palette, dangerColor)
-                    card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                        styleContextMenuItems(card, palette, dangerColor)
-                    }
-                }
             }
-            val menuHolder = FrameLayout(activity).apply {
-                clipChildren = false
-                clipToPadding = false
-                addView(
-                    rawContent,
-                    FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
-                )
-                addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
-                    if (bottom - top > maxMenuH) {
-                        val lp = v.layoutParams
-                        if (lp != null && lp.height != maxMenuH) {
-                            lp.height = maxMenuH
-                            v.layoutParams = lp
-                        }
-                    }
-                }
-            }
-            val menuLp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = itemGravity
-                topMargin = dp(activity, 10f)
-            }
-            column.addView(menuHolder, menuLp)
-        } else if (rawContent.childCount > 0) {
-            val fallbackHost = FrameLayout(activity).apply {
-                clipChildren = false
-                clipToPadding = false
-                addView(
-                    rawContent,
-                    FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
-                )
-            }
-            val menuLp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = itemGravity
-                topMargin = dp(activity, 10f)
-            }
-            column.addView(fallbackHost, menuLp)
+            styleContextMenuItems(rawContent, palette, dangerColor)
         }
+
+        restyleMenu()
+
+        val menuHolder = FrameLayout(activity).apply {
+            clipChildren = false
+            clipToPadding = false
+            addView(
+                rawContent,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+                if (bottom - top > maxMenuH) {
+                    val lp = v.layoutParams
+                    if (lp != null && lp.height != maxMenuH) {
+                        lp.height = maxMenuH
+                        v.layoutParams = lp
+                    }
+                }
+            }
+        }
+        rawContent.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            restyleMenu()
+        }
+        rawContent.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View?, child: View?) {
+                rawContent.post { runCatching { restyleMenu() } }
+            }
+            override fun onChildViewRemoved(parent: View?, child: View?) = Unit
+        })
+
+        val menuLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = itemGravity
+            topMargin = dp(activity, 10f)
+        }
+        column.addView(menuHolder, menuLp)
 
         // 4) Extra WhatsPosed context action chips (if any) neatly beneath the menu
         if (ctxScroll != null) {
@@ -499,12 +492,12 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             if (trayBranch != null) {
                 animateIosSpringIn(trayBranch)
             }
+            restyleMenu()
             for (card in menuCards) {
                 animateIosSpringIn(card)
-                if (card is ViewGroup) {
-                    styleContextMenuItems(card, palette, dangerColor)
-                }
             }
+            spotlightRoot.postDelayed({ runCatching { restyleMenu() } }, 80L)
+            spotlightRoot.postDelayed({ runCatching { restyleMenu() } }, 220L)
             if (ctxScroll != null) {
                 animateIosSpringIn(ctxScroll)
             }
@@ -589,16 +582,25 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         try {
             row.background = null
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) row.foreground = null
-            if (row is ViewGroup) {
-                for (i in 0 until row.childCount) {
-                    val c = row.getChildAt(i)
-                    val entry = getEntryName(c).lowercase(Locale.ROOT)
-                    if (entry.contains("selection") || entry.contains("highlight") || entry.contains("scrim")) {
-                        hiddenOverlays.add(c to c.alpha)
-                        c.alpha = 0f
+            fun hideSelectionArtifacts(node: View, depth: Int) {
+                if (depth > 4) return
+                val entry = getEntryName(node).lowercase(Locale.ROOT)
+                val cls = node.javaClass.simpleName.lowercase(Locale.ROOT)
+                val isSelectionUi = entry.contains("selection") || entry.contains("highlight") ||
+                    entry.contains("scrim") || entry.contains("check") ||
+                    cls.contains("selectioncheck") || cls.contains("checkbox")
+                if (isSelectionUi && node !== row) {
+                    hiddenOverlays.add(node to node.alpha)
+                    node.alpha = 0f
+                    return
+                }
+                if (node is ViewGroup) {
+                    for (i in 0 until node.childCount) {
+                        hideSelectionArtifacts(node.getChildAt(i), depth + 1)
                     }
                 }
             }
+            hideSelectionArtifacts(row, 0)
             val canvas = Canvas(rawBmp)
             row.draw(canvas)
         } finally {
@@ -684,13 +686,60 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         val tag = node.tag?.toString().orEmpty()
         if (tag.startsWith("wp_ios27_")) return
         val cls = node.javaClass.name
-        if (cls.contains("RecyclerView") || cls.contains("DropDown") || node is ListView) {
+        if (isRecyclerView(node) || cls.contains("DropDown") || node is ListView) {
             out.add(node)
             return
         }
         if (node is ViewGroup) {
             for (i in 0 until node.childCount) {
                 findContextMenuCards(node.getChildAt(i), tray, out)
+            }
+        }
+    }
+
+    private fun findFallbackMenuCard(root: ViewGroup): View? {
+        for (i in 0 until root.childCount) {
+            val c = root.getChildAt(i)
+            if (c.visibility == View.VISIBLE && c is ViewGroup && c.childCount > 0) {
+                return c
+            }
+        }
+        return null
+    }
+
+    private fun clearParentDarkBackdrops(card: View, stopAt: ViewGroup) {
+        var cur = card.parent as? View
+        var depth = 0
+        while (cur != null && cur !== stopAt && depth < 6) {
+            cur.background = null
+            cur.elevation = 0f
+            cur = cur.parent as? View
+            depth++
+        }
+    }
+
+    private fun resetMenuVerticalOffsets(root: ViewGroup) {
+        root.translationY = 0f
+        for (i in 0 until root.childCount) {
+            val c = root.getChildAt(i)
+            c.translationY = 0f
+            (c.layoutParams as? ViewGroup.MarginLayoutParams)?.let { mlp ->
+                if (mlp.topMargin > 0) {
+                    mlp.topMargin = 0
+                    c.layoutParams = mlp
+                }
+            }
+            if (c is ViewGroup && !isRecyclerView(c) && c !is ListView) {
+                for (j in 0 until c.childCount) {
+                    val gc = c.getChildAt(j)
+                    gc.translationY = 0f
+                    (gc.layoutParams as? ViewGroup.MarginLayoutParams)?.let { mlp ->
+                        if (mlp.topMargin > 0) {
+                            mlp.topMargin = 0
+                            gc.layoutParams = mlp
+                        }
+                    }
+                }
             }
         }
     }
@@ -2036,6 +2085,9 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             }
         }
 
+        // Skip IGStatus container completely so horizontal status avatars are never shifted or clipped
+        if (isInsideIgStatus(view)) return
+
         // 3) Search pill (hide redundant top search when dock search bar is active)
         if (config.largeHeaderAndSearch && !isConv) {
             if (entry in SEARCH_WRAPPER_NAMES) {
@@ -2044,7 +2096,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 if (isHome && config.dockSearchBar && !isHomeSearchActive(activity)) {
                     view.visibility = View.GONE
                 }
-            } else if (entry in SEARCH_PILL_NAMES) {
+            } else if (isHomeSearchBarView(entry)) {
                 if (isHome && config.dockSearchBar && !isHomeSearchActive(activity)) {
                     view.visibility = View.GONE
                 } else {
@@ -2055,13 +2107,16 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
 
         // 4) Main lists background + clean scroll-under header & dock-search padding on Home
         if (!isConv && (view is ListView || isRecyclerView(view))) {
-            val bg = if (isInfo || isSettings) {
-                if (palette.dark) palette.canvas else palette.surface
-            } else {
-                palette.canvas
+            val isMainHomeList = isHome && isMainVerticalHomeList(view, activity)
+            if (!isHome || isMainHomeList) {
+                val bg = if (isInfo || isSettings) {
+                    if (palette.dark) palette.canvas else palette.surface
+                } else {
+                    palette.canvas
+                }
+                view.setBackgroundColor(bg)
             }
-            view.setBackgroundColor(bg)
-            if (isHome && view is ViewGroup) {
+            if (isMainHomeList && view is ViewGroup) {
                 val extraTop = if (config.largeHeaderAndSearch && config.translucentHomeHeader) {
                     val tv = activity.findViewById<ViewGroup>(android.R.id.content)
                         ?.findViewWithTag<View>("wp_ios27_large_title")
@@ -2446,8 +2501,55 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         return view !is ViewGroup && view !is TextView && view !is ImageView && h in 1..3 && wide
     }
 
-    private fun isRecyclerView(view: View): Boolean =
-        view.javaClass.name.contains("RecyclerView")
+    private fun isRecyclerView(view: View): Boolean {
+        var cls: Class<*>? = view.javaClass
+        while (cls != null && cls != ViewGroup::class.java && cls != View::class.java && cls != Any::class.java) {
+            if (cls.name.contains("RecyclerView")) return true
+            cls = cls.superclass
+        }
+        return false
+    }
+
+    private fun isInsideIgStatus(view: View): Boolean {
+        var cur: View? = view
+        var depth = 0
+        while (cur != null && depth < 4) {
+            if (cur.javaClass.simpleName.contains("IGStatus", ignoreCase = true)) return true
+            cur = cur.parent as? View
+            depth++
+        }
+        return false
+    }
+
+    private fun isHomeSearchBarView(entry: String): Boolean {
+        if (entry.isEmpty()) return false
+        if (entry in SEARCH_PILL_NAMES) return true
+        val lower = entry.lowercase(Locale.ROOT)
+        if (lower == "search_src_text" || lower == "search_view" ||
+            lower == "toolbar_search" || lower == "search_et"
+        ) return false
+        return lower.contains("search_bar") || lower.contains("search_pill") ||
+            lower.contains("search_holder") || lower.contains("meta_ai_search") ||
+            lower.contains("ask_meta_ai")
+    }
+
+    private fun isMainVerticalHomeList(view: View, activity: Activity): Boolean {
+        if (isInsideIgStatus(view)) return false
+        if (view is ListView || view.id == android.R.id.list) return true
+        val lower = getEntryName(view).lowercase(Locale.ROOT)
+        if (lower.contains("status") || lower.contains("filter") ||
+            lower.contains("chip") || lower.contains("story") ||
+            lower.contains("pill") || lower.contains("tab")
+        ) return false
+        if (view.height in 1 until dp(activity, 200f)) return false
+        val horizontalOnly = runCatching {
+            val lm = view.javaClass.getMethod("getLayoutManager").invoke(view) ?: return@runCatching false
+            val canV = lm.javaClass.getMethod("canScrollVertically").invoke(lm) as? Boolean ?: true
+            val canH = lm.javaClass.getMethod("canScrollHorizontally").invoke(lm) as? Boolean ?: false
+            canH && !canV
+        }.getOrDefault(false)
+        return !horizontalOnly
+    }
 
     private fun isHomeActivity(activity: Activity?): Boolean =
         activity?.javaClass?.simpleName?.contains("HomeActivity", ignoreCase = true) == true
