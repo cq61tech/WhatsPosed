@@ -941,6 +941,8 @@
     <string name="remove_caption_limit_title">Remove media caption limit</string>
     <string name="remove_caption_limit_sum">Remove the 1024-character limit on photo, video, and document captions</string>
     <string name="ios27_opt_translucent_header">Translucent Home header (pinned-bar style)</string>
-    <string name="ios27_opt_dock_search">Liquid Glass search bar above bottom dock</string>
+    <string name="ios27_opt_dock_search">Compact Liquid Glass search pill above dock</string>
+    <string name="wpfb_dock_search">Floating search pill above dock</string>
+    <string name="wpfb_dock_search_sum">Show a compact centered Liquid Glass search pill above the bottom bar on Home</string>
     <string name="ios27_opt_hide_extra_icons">Hide extra top-bar icons (Grid / QR) into (...) menu</string>
 </resources>

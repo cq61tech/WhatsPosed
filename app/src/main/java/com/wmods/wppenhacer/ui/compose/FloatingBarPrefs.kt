@@ -48,6 +48,7 @@ class FloatingBarPrefs(ctx: Context) {
     val shadow = BoolState(sp, "fbb_shadow", true)
     val hideScroll = BoolState(sp, "fbb_hide_scroll", false)
     val hideMode = TextState(sp, "fbb_hide_mode", "slide")
+    val dockSearch = BoolState(sp, "fbb_dock_search", false)
 
     fun applyPreset(id: String) {
         preset.value = id
@@ -155,5 +156,6 @@ class FloatingBarPrefs(ctx: Context) {
         glassAlpha.value = 35
         hideScroll.value = false
         hideMode.value = "slide"
+        dockSearch.value = false
     }
 }

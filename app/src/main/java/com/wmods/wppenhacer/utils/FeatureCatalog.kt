@@ -54,6 +54,48 @@ object FeatureCatalog {
             "caption", "açıklama", "limit", "sınır", "1024", "medya", "media", "fotoğraf", "video"
         )
         add(
+            catalog, context, "themes_center", R.string.themes_center_title,
+            R.string.themes_center_subtitle, SearchableFeature.Category.CUSTOMIZATION,
+            SearchableFeature.FragmentType.ACTIVITY, "themes_center",
+            "theme", "tema", "ios", "ios27", "liquid glass", "miuix", "skeuoui", "material"
+        )
+        add(
+            catalog, context, "floating_bottom_bar", R.string.wpfb_title,
+            R.string.wpfb_enable_sum, SearchableFeature.Category.CUSTOMIZATION,
+            SearchableFeature.FragmentType.ACTIVITY, "floating_bar",
+            "dock", "floating", "kayan", "alt çubuk", "bottom bar", "liquid glass", "nav"
+        )
+        add(
+            catalog, context, "fbb_dock_search", R.string.wpfb_dock_search,
+            R.string.wpfb_dock_search_sum, SearchableFeature.Category.CUSTOMIZATION,
+            SearchableFeature.FragmentType.ACTIVITY, "floating_bar",
+            "search", "ara", "arama", "dock", "liquid glass", "pill", "hap", "ios27"
+        )
+        add(
+            catalog, context, "ios27_translucent_header", R.string.ios27_opt_translucent_header,
+            R.string.theme_ios27_title, SearchableFeature.Category.CUSTOMIZATION,
+            SearchableFeature.FragmentType.ACTIVITY, "themes_center",
+            "header", "üst bar", "translucent", "transparan", "yarı şeffaf", "ios27", "home"
+        )
+        add(
+            catalog, context, "ios27_hide_extra_icons", R.string.ios27_opt_hide_extra_icons,
+            R.string.theme_ios27_title, SearchableFeature.Category.CUSTOMIZATION,
+            SearchableFeature.FragmentType.ACTIVITY, "themes_center",
+            "hide", "gizle", "ikon", "icon", "qr", "grid", "android", "toolbar", "ios27"
+        )
+        add(
+            catalog, context, "ios27_glass_overlays", R.string.ios27_opt_glass_overlays,
+            R.string.theme_ios27_title, SearchableFeature.Category.CUSTOMIZATION,
+            SearchableFeature.FragmentType.ACTIVITY, "themes_center",
+            "context menu", "bağlam menüsü", "blur", "gauss", "spotlight", "reaction", "tepki", "ios27"
+        )
+        add(
+            catalog, context, "ios27_bubbles", R.string.ios27_opt_bubbles,
+            R.string.theme_ios27_title, SearchableFeature.Category.CUSTOMIZATION,
+            SearchableFeature.FragmentType.ACTIVITY, "themes_center",
+            "bubble", "balon", "baloncuk", "renk", "color", "ios27"
+        )
+        add(
             catalog, context, "ghost_room", R.string.ghost_room_title,
             R.string.ghost_room_sum, SearchableFeature.Category.PRIVACY,
             privacy, null,

@@ -54,6 +54,7 @@ import com.wmods.wppenhacer.xposed.core.FeatureLoader
 import com.wmods.wppenhacer.xposed.core.ViewHookDispatcher
 import com.wmods.wppenhacer.xposed.core.WppCore
 import com.wmods.wppenhacer.xposed.core.devkit.Unobfuscator
+import com.wmods.wppenhacer.xposed.features.providers.ContextMenuActionProvider
 import com.wmods.wppenhacer.xposed.utils.Utils
 import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.ref.WeakReference
@@ -262,14 +263,16 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             actionModeBar.visibility = View.INVISIBLE
         }
 
-        // Extract ContextMenuActionProvider chips if present
-        val ctxScroll = rawContent.findViewWithTag<View>("wp_ios27_ctx_scroll")
+        // ContextMenuActionProvider ciplerini guvenli bellek koprusunden al
+        val ctxScroll = ContextMenuActionProvider.takeIos27ChipsView(popup)
+            ?: rawContent.findViewWithTag<View>("wp_ios27_ctx_scroll")
         (ctxScroll?.parent as? ViewGroup)?.removeView(ctxScroll)
 
-        // Extract reactions tray branch so it can sit ABOVE the centered message
+        // Tepki tepsisini (tray) menu listesinden ayir, ama root'un kendisiyse sokme
         val trayId = Utils.getID("reactions_tray_layout", "id")
         val trayView = if (trayId > 0) rawContent.findViewById<View>(trayId) else null
         val trayBranch = trayView?.let { findDetachableTrayBranch(it, rawContent) }
+            ?.takeIf { it !== rawContent }
         (trayBranch?.parent as? ViewGroup)?.removeView(trayBranch)
 
         (rawContent.parent as? ViewGroup)?.removeView(rawContent)
@@ -310,12 +313,23 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             setPadding(dp(activity, 16f), dp(activity, 24f), dp(activity, 16f), dp(activity, 24f))
         }
 
-        // 1) TOP: Reaction tray above the centered message
+        // 1) TOP: Reaction tray above the centered message (FrameLayout host korur -> 0 ClassCastException)
         if (trayBranch != null) {
             val targetTray = trayView ?: trayBranch
             applyGlassSheet(targetTray, palette, 28f, topOnly = false)
             if (trayBranch !== targetTray) {
                 trayBranch.background = null
+            }
+            val trayHost = FrameLayout(activity).apply {
+                clipChildren = false
+                clipToPadding = false
+                addView(
+                    trayBranch,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                )
             }
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -324,7 +338,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 gravity = itemGravity
                 bottomMargin = dp(activity, 10f)
             }
-            column.addView(trayBranch, lp)
+            column.addView(trayHost, lp)
         }
 
         // 2) MIDDLE: Crisp unblurred centered message bubble
@@ -406,6 +420,17 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             }
             column.addView(menuHolder, menuLp)
         } else if (rawContent.childCount > 0) {
+            val fallbackHost = FrameLayout(activity).apply {
+                clipChildren = false
+                clipToPadding = false
+                addView(
+                    rawContent,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                )
+            }
             val menuLp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -413,7 +438,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 gravity = itemGravity
                 topMargin = dp(activity, 10f)
             }
-            column.addView(rawContent, menuLp)
+            column.addView(fallbackHost, menuLp)
         }
 
         // 4) Extra WhatsPosed context action chips (if any) neatly beneath the menu
@@ -774,7 +799,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         oledCanvas = xprefs.getBoolean("ios27_oled_canvas", true),
         largeHeaderAndSearch = xprefs.getBoolean("ios27_header_search", true),
         translucentHomeHeader = xprefs.getBoolean("ios27_translucent_header", true),
-        dockSearchBar = xprefs.getBoolean("ios27_dock_search", true),
+        dockSearchBar = xprefs.getBoolean("floating_bottom_bar", false) && xprefs.getBoolean("fbb_dock_search", false),
         hideExtraHeaderIcons = xprefs.getBoolean("ios27_hide_extra_icons", false),
         glassOverlays = xprefs.getBoolean("ios27_glass_overlays", true),
         glassFabs = xprefs.getBoolean("ios27_glass_fabs", true),
@@ -984,12 +1009,8 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         // Strip opaque panel behind top bar & apply lightweight pinned-bar translucent surface
         applyHomeHeaderSurface(activity, toolbar, titleView, palette, config)
 
-        // Optional horizontal Liquid Glass search bar right above the floating bottom dock
-        if (config.dockSearchBar) {
-            ensureDockSearchBar(activity, toolbar, palette, config)
-        } else {
-            removeDockSearchBar(activity)
-        }
+        // Remove any legacy IOS27 search bar view (now rendered with real AGSL Liquid Glass by FloatingBottomBar)
+        removeDockSearchBar(activity)
 
         // Hide bottom-right Android FAB on HomeActivity
         findHomeFab(activity)?.let { fab ->

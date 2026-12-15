@@ -44,7 +44,9 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.Locale
 import androidx.annotation.RequiresApi
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -95,6 +97,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val shadow: Boolean,
         val hideOnScroll: Boolean,
         val fade: Boolean,
+        val dockSearch: Boolean,
     ) {
         fun signature(): Int {
             var h = 17
@@ -124,6 +127,8 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
     private val skeuoControllers = WeakHashMap<ViewGroup, SkeuoDockDragController>()
     private val styledViews = WeakHashMap<View, Int>()
     private val touchHubs = WeakHashMap<Activity, WindowTouchHub>()
+    private val dockSearchPills = WeakHashMap<ViewGroup, LinearLayout>()
+    private val dockSearchGlasses = WeakHashMap<ViewGroup, GlassDrawable>()
 
     private fun readStyle(): Style {
         val preset = xprefs.getString("fbb_preset", "classic") ?: "classic"
@@ -156,6 +161,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             shadow = xprefs.getBoolean("fbb_shadow", true),
             hideOnScroll = xprefs.getBoolean("fbb_hide_scroll", false),
             fade = xprefs.getString("fbb_hide_mode", "slide") == "fade",
+            dockSearch = xprefs.getBoolean("fbb_dock_search", false),
         )
     }
 
@@ -186,6 +192,8 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             processedBars.remove(bar)
             glassDrawables[bar]?.detach()
             liquidControllers.remove(bar)?.detach()
+            dockSearchGlasses.remove(bar)?.detach()
+            dockSearchPills.remove(bar)?.let { (it.parent as? ViewGroup)?.removeView(it) }
         }
     }
 
@@ -193,7 +201,9 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         if (processedBars.containsKey(bar)) {
             ensureBarOverlay(bar)
             glassDrawables[bar]?.attach()
+            dockSearchGlasses[bar]?.attach()
             liquidControllers[bar]?.syncLayout()
+            syncDockSearchPill(bar)
             return
         }
 
@@ -240,6 +250,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                 updateOverlayLayout(rootView, container, bar, style)
                 applyTransparentShadowStyle(rootView, container, bar, style)
                 positionFabsAboveBar(rootView, container)
+                setupDockSearchPill(rootView, container, bar, style)
                 return true
             }
 
@@ -256,6 +267,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
 
             applyTransparentShadowStyle(rootView, container, bar, style)
             positionFabsAboveBar(rootView, container)
+            setupDockSearchPill(rootView, container, bar, style)
             installTouchHub(bar, container, style)
 
             logDebug("FloatingBottomBar applied as overlay")
@@ -473,6 +485,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             }
             styleItems(bar, style, isLightColor(barColors[bar] ?: 0xFF121212.toInt()))
             liquidControllers[bar]?.syncLayout()
+            syncDockSearchPill(bar)
         }
     }
 
@@ -1214,7 +1227,9 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val existing = touchHubs[activity]
         if (existing != null) {
             if (style.hideOnScroll && existing.scrollHider == null) {
-                existing.scrollHider = ScrollHider(container, bar, style.fade, liquidControllers[bar])
+                existing.scrollHider = ScrollHider(container, bar, style.fade, liquidControllers[bar], dockSearchPills[bar])
+            } else {
+                existing.scrollHider?.attachSearchPill(dockSearchPills[bar])
             }
             if (style.liquid) {
                 existing.liquidController = liquidControllers[bar]
@@ -1231,7 +1246,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val hub = WindowTouchHub().apply {
             if (style.liquid) liquidController = liquidControllers[bar]
             if (style.skeuoDock) skeuoController = skeuoControllers[bar]
-            if (style.hideOnScroll) scrollHider = ScrollHider(container, bar, style.fade, liquidController)
+            if (style.hideOnScroll) scrollHider = ScrollHider(container, bar, style.fade, liquidController, dockSearchPills[bar])
         }
         touchHubs[activity] = hub
 
@@ -1335,6 +1350,256 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         return (red * 299 + green * 587 + blue * 114) / 1000 > 180
     }
 
+    private fun setupDockSearchPill(
+        rootView: FrameLayout,
+        container: ViewGroup,
+        bar: ViewGroup,
+        style: Style,
+    ) {
+        val activity = findActivity(bar.context)
+        val isHome = activity?.javaClass?.simpleName?.contains("HomeActivity", ignoreCase = true) == true
+        if (!style.dockSearch || !isHome || activity == null) {
+            dockSearchGlasses.remove(bar)?.detach()
+            dockSearchPills.remove(bar)?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            return
+        }
+
+        val barColor = barColors.getOrPut(bar) { resolveBarColor(bar) }
+        val light = isLightColor(barColor)
+        val isTr = Locale.getDefault().language.equals("tr", ignoreCase = true)
+        val fgColor = if (light) 0xE6000000.toInt() else 0xF2FFFFFF.toInt()
+        val pillH = Utils.dipToPixels(36f)
+        val pillRadius = pillH * 0.5f
+
+        val pill = dockSearchPills[bar] ?: LinearLayout(activity).apply {
+            tag = "wp_fbb_dock_search"
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setPadding(Utils.dipToPixels(15f), 0, Utils.dipToPixels(17f), 0)
+
+            val icon = ImageView(activity).apply {
+                tag = "wp_fbb_search_icon"
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            val iconSz = Utils.dipToPixels(15f)
+            addView(
+                icon,
+                LinearLayout.LayoutParams(iconSz, iconSz).apply {
+                    marginEnd = Utils.dipToPixels(7f)
+                }
+            )
+            val label = TextView(activity).apply {
+                tag = "wp_fbb_search_label"
+                text = if (isTr) "Ara" else "Search"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                maxLines = 1
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD)
+            }
+            addView(
+                label,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            setOnClickListener { triggerHomeSearch(activity) }
+        }.also {
+            dockSearchPills[bar] = it
+        }
+
+        if (pill.parent !== rootView) {
+            (pill.parent as? ViewGroup)?.removeView(pill)
+            val lp = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                pillH,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                bottomMargin = navigationBarInset(rootView) + Utils.dipToPixels(style.bottomMarginDp.toFloat() + 72f)
+            }
+            rootView.addView(pill, lp)
+        }
+
+        pill.findViewWithTag<ImageView>("wp_fbb_search_icon")?.setImageDrawable(CompactSearchDrawable(fgColor))
+        pill.findViewWithTag<TextView>("wp_fbb_search_label")?.setTextColor(fgColor)
+
+        val useLiquid = style.liquid || style.glass
+        if (useLiquid) {
+            if (pill.background !is GlassDrawable) {
+                val glass = GlassDrawable(
+                    container = pill,
+                    bar = pill,
+                    radius = pillRadius,
+                    tint = barColor or (0xFF shl 24),
+                    opacityPercent = if (style.liquid) 14 else style.glassAlpha.coerceAtMost(24),
+                    light = light,
+                    edgeWidth = Utils.dipToPixels(1.25f).toFloat(),
+                    liquidMode = style.liquid,
+                    extraExclude = container,
+                )
+                pill.background = glass
+                dockSearchGlasses[bar] = glass
+                glass.attach()
+            }
+        } else {
+            dockSearchGlasses.remove(bar)?.detach()
+            pill.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = pillRadius
+                setColor((barColor and 0x00FFFFFF) or ((BACKGROUND_ALPHA * 255).toInt() shl 24))
+                setStroke(
+                    Utils.dipToPixels(1.25f).coerceAtLeast(1),
+                    if (light) Color.argb(72, 0, 0, 0) else Color.argb(96, 255, 255, 255)
+                )
+            }
+        }
+        pill.outlineProvider = ViewOutlineProvider.BACKGROUND
+        pill.clipToOutline = true
+        pill.elevation = if (style.shadow) Utils.dipToPixels(5f).toFloat() else 0f
+
+        pill.post { syncDockSearchPill(bar) }
+        bar.postDelayed({ syncDockSearchPill(bar) }, 180L)
+        if (styledViews[pill] == null) {
+            styledViews[pill] = 1
+            rootView.viewTreeObserver.addOnGlobalLayoutListener {
+                runCatching { syncDockSearchPill(bar) }
+            }
+        }
+    }
+
+    private fun syncDockSearchPill(bar: ViewGroup) {
+        val pill = dockSearchPills[bar] ?: return
+        val container = bar.parent as? ViewGroup ?: return
+        val rootView = container.parent as? FrameLayout ?: return
+        val activity = findActivity(bar.context) ?: return
+
+        val imeVisible = ViewCompat.getRootWindowInsets(rootView)
+            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        val searchActive = isHomeSearchActive(activity)
+        val actionModeVisible = activity.findViewById<View>(Utils.getID("action_mode_bar", "id"))
+            ?.let { it.isShown && it.visibility == View.VISIBLE } == true
+        val barVisible = bar.isShown && bar.visibility == View.VISIBLE && bar.height > 0 && container.visibility == View.VISIBLE
+
+        if (!barVisible || imeVisible || searchActive || actionModeVisible) {
+            if (pill.visibility != View.GONE) pill.visibility = View.GONE
+            return
+        }
+        if (pill.visibility != View.VISIBLE) pill.visibility = View.VISIBLE
+
+        val containerBottom = (container.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin
+            ?: navigationBarInset(rootView)
+        val desiredBottom = containerBottom + container.height.coerceAtLeast(bar.height) + Utils.dipToPixels(10f)
+        val lp = pill.layoutParams as? FrameLayout.LayoutParams
+        if (lp != null && abs(lp.bottomMargin - desiredBottom) > 1) {
+            lp.bottomMargin = desiredBottom
+            pill.layoutParams = lp
+        }
+        if (pill.translationY != container.translationY) {
+            pill.translationY = container.translationY
+        }
+        if (pill.alpha != container.alpha) {
+            pill.alpha = container.alpha
+        }
+        pill.bringToFront()
+        liquidControllers[bar]?.overlayView?.bringToFront()
+    }
+
+    private fun isHomeSearchActive(activity: Activity): Boolean {
+        for (name in arrayOf("search_src_text", "search_view", "toolbar_search", "search_et")) {
+            val id = Utils.getID(name, "id")
+            if (id > 0) {
+                val v = activity.findViewById<View>(id)
+                if (v != null && v.isShown && v.visibility == View.VISIBLE) return true
+            }
+        }
+        return false
+    }
+
+    private fun triggerHomeSearch(activity: Activity) {
+        for (name in arrayOf("my_search_bar", "search_bar", "search_pill", "search_text", "search_holder")) {
+            val id = Utils.getID(name, "id")
+            if (id <= 0) continue
+            val v = activity.findViewById<View>(id) ?: continue
+            val hit = runCatching {
+                if (v.hasOnClickListeners()) {
+                    v.performClick()
+                } else if (v is ViewGroup) {
+                    var clicked = false
+                    for (i in 0 until v.childCount) {
+                        val c = v.getChildAt(i)
+                        if (c.hasOnClickListeners() && c.performClick()) {
+                            clicked = true
+                            break
+                        }
+                    }
+                    if (!clicked) v.performClick() else true
+                } else {
+                    v.performClick()
+                }
+            }.getOrDefault(false)
+            if (hit) return
+        }
+        val toolbarId = Utils.getID("toolbar", "id")
+        val toolbar = if (toolbarId > 0) activity.findViewById<ViewGroup>(toolbarId) else null
+        if (toolbar != null) {
+            val menu = runCatching {
+                var cls: Class<*>? = toolbar.javaClass
+                var res: android.view.Menu? = null
+                while (cls != null && cls != ViewGroup::class.java && res == null) {
+                    for (m in cls.declaredMethods) {
+                        if (m.parameterTypes.isEmpty() && android.view.Menu::class.java.isAssignableFrom(m.returnType)) {
+                            m.isAccessible = true
+                            res = m.invoke(toolbar) as? android.view.Menu
+                            if (res != null) break
+                        }
+                    }
+                    cls = cls.superclass
+                }
+                res
+            }.getOrNull()
+            val searchId = Utils.getID("menuitem_search", "id")
+            if (menu != null) {
+                if (searchId > 0 && menu.findItem(searchId) != null) {
+                    if (runCatching { menu.performIdentifierAction(searchId, 0) }.getOrDefault(false)) return
+                }
+                for (i in 0 until menu.size()) {
+                    val mi = menu.getItem(i)
+                    val t = mi.title?.toString().orEmpty().lowercase(Locale.ROOT)
+                    if (t.contains("search") || t.contains("ara") || t.contains("buscar")) {
+                        if (runCatching { menu.performIdentifierAction(mi.itemId, 0) }.getOrDefault(false)) return
+                        if (runCatching { activity.onOptionsItemSelected(mi) }.getOrDefault(false)) return
+                    }
+                }
+            }
+        }
+        runCatching { activity.onSearchRequested() }
+    }
+
+    private class CompactSearchDrawable(color: Int) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+            paint.strokeWidth = (w * 0.13f).coerceAtLeast(2.2f)
+            val r = w * 0.28f
+            val cx = bounds.left + w * 0.42f
+            val cy = bounds.top + h * 0.42f
+            canvas.drawCircle(cx, cy, r, paint)
+            val d = r * 0.72f
+            canvas.drawLine(cx + d, cy + d, bounds.left + w * 0.86f, bounds.top + h * 0.86f, paint)
+        }
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(cf: ColorFilter?) { paint.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
     override fun getPluginName(): String {
         return "Floating Bottom Bar"
     }
@@ -1344,6 +1609,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         private val bar: ViewGroup,
         private val fade: Boolean,
         private var liquid: LiquidGlassController? = null,
+        private var searchPill: View? = null,
     ) {
         private var lastY = 0f
         private var accumulated = 0f
@@ -1352,6 +1618,10 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
 
         fun attachLiquid(controller: LiquidGlassController?) {
             liquid = controller
+        }
+
+        fun attachSearchPill(pill: View?) {
+            searchPill = pill
         }
 
         fun onTouch(e: MotionEvent) {
@@ -1388,7 +1658,9 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             hidden = value
             container.animate().cancel()
             val overlay = liquid?.overlayView
+            val pill = searchPill
             overlay?.animate()?.cancel()
+            pill?.animate()?.cancel()
             if (value) {
                 liquid?.cancelDragImmediate()
             }
@@ -1396,6 +1668,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                 if (!value) {
                     container.visibility = View.VISIBLE
                     overlay?.visibility = View.VISIBLE
+                    if (pill != null && pill.visibility == View.INVISIBLE) pill.visibility = View.VISIBLE
                 }
                 container.animate().alpha(if (value) 0f else 1f).setDuration(180L)
                     .withEndAction { if (hidden) container.visibility = View.INVISIBLE }
@@ -1403,11 +1676,15 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                 overlay?.animate()?.alpha(if (value) 0f else 1f)?.setDuration(180L)
                     ?.withEndAction { if (hidden) overlay.visibility = View.INVISIBLE }
                     ?.start()
+                pill?.animate()?.alpha(if (value) 0f else 1f)?.setDuration(180L)
+                    ?.withEndAction { if (hidden && pill.visibility == View.VISIBLE) pill.visibility = View.INVISIBLE }
+                    ?.start()
             } else {
                 val margin = (container.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
-                val ty = if (value) (container.height + margin).toFloat() else 0f
+                val ty = if (value) (container.height + margin + Utils.dipToPixels(56f)).toFloat() else 0f
                 container.animate().translationY(ty).setDuration(220L).start()
                 overlay?.animate()?.translationY(ty)?.setDuration(220L)?.start()
+                pill?.animate()?.translationY(ty)?.setDuration(220L)?.start()
             }
         }
     }
@@ -1560,9 +1837,12 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             rs.setFloatUniform("halfSize", rect.width() * 0.5f, rect.height() * 0.5f)
             rs.setFloatUniform("radius", min(radius, min(rect.width(), rect.height()) * 0.5f))
             rs.setFloatUniform("texSize", rect.width(), rect.height())
-            rs.setFloatUniform("refractPx", 11f * density)
+            val minSide = min(rect.width(), rect.height())
+            val safeBezel = min(18f * density, minSide * 0.46f)
+            val safeRefract = min(11f * density, minSide * 0.28f)
+            rs.setFloatUniform("refractPx", safeRefract)
             rs.setFloatUniform("dispersion", 2.2f * density)
-            rs.setFloatUniform("bezel", 18f * density)
+            rs.setFloatUniform("bezel", safeBezel)
             rs.setFloatUniform("isDark", if (dark) 1f else 0f)
             return rs
         }
@@ -2280,6 +2560,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         private val light: Boolean,
         private val edgeWidth: Float,
         private val liquidMode: Boolean = false,
+        private val extraExclude: View? = null,
     ) : Drawable() {
 
         private val density = bar.resources.displayMetrics.density
@@ -2363,7 +2644,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                 )
                 for (i in 0 until root.childCount) {
                     val child = root.getChildAt(i)
-                    if (child === container || child is LiquidLensView || child.visibility != View.VISIBLE) continue
+                    if (child === container || child === extraExclude || child is LiquidLensView || child.tag == "wp_fbb_dock_search" || child.visibility != View.VISIBLE) continue
                     canvas.save()
                     canvas.translate(
                         child.left + child.translationX,

@@ -443,6 +443,11 @@ fun FloatingBarScreen(prefs: FloatingBarPrefs, onBack: () -> Unit) {
             ) { prefs.glass.value = it }
             IntSlider(stringResource(R.string.wpfb_glass_opacity), prefs.glassAlpha, 5..90, " %", enabled = prefs.glass.value)
             SwitchRow(
+                stringResource(R.string.wpfb_dock_search),
+                stringResource(R.string.wpfb_dock_search_sum),
+                prefs.dockSearch.value,
+            ) { prefs.dockSearch.value = it }
+            SwitchRow(
                 stringResource(R.string.wpfb_shadow),
                 stringResource(R.string.wpfb_shadow_sum),
                 prefs.shadow.value,

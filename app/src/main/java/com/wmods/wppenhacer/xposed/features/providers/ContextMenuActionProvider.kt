@@ -26,6 +26,7 @@ import android.widget.HorizontalScrollView
 import android.widget.TextView
 import com.wmods.wppenhacer.xposed.features.customization.ThemeCoordinator
 import com.wmods.wppenhacer.xposed.utils.Utils
+import java.util.WeakHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import com.google.android.material.R as MaterialR
 
@@ -51,6 +52,10 @@ class ContextMenuActionProvider(
 
     companion object {
         private val providers = CopyOnWriteArraySet<Provider>()
+        private val ios27PendingChips = WeakHashMap<PopupWindow, android.view.View>()
+
+        fun takeIos27ChipsView(popup: PopupWindow): android.view.View? =
+            synchronized(ios27PendingChips) { ios27PendingChips.remove(popup) }
 
         fun register(provider: Provider) {
             providers += provider
@@ -89,8 +94,9 @@ class ContextMenuActionProvider(
                     viewGroup.findViewById<LinearLayout>(Utils.getID("reactions_tray_layout", "id"))
                         ?: return@after
 
-                val isIos27 = ThemeCoordinator.isIos27(xprefs)
-                if (isIos27) {
+                val isIos27Spotlight = ThemeCoordinator.isIos27(xprefs) &&
+                    xprefs.getBoolean("ios27_glass_overlays", true)
+                if (isIos27Spotlight) {
                     // iOS 27: Tepki tepsisine HIC dokunma! Popup icerigini dikey bir sarmalayiciya alip
                     // aksiyon ciplerini en altta ayri ve cakismasiz cam serit olarak goster.
                     val dp = { v: Float -> Utils.dipToPixels(v) }
@@ -152,26 +158,10 @@ class ContextMenuActionProvider(
                         addView(row)
                     }
 
-                    val wrapper = LinearLayout(viewGroup.context).apply {
-                        tag = "wp_ios27_popup_wrapper"
-                        orientation = LinearLayout.VERTICAL
-                        clipChildren = false
-                        clipToPadding = false
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        )
+                    // Native contentView'e constructor asamasinda DOKUNMA (FrameLayout.LayoutParams crash onlemi)
+                    synchronized(ios27PendingChips) {
+                        ios27PendingChips[mainPopupWindow] = hScroll
                     }
-                    (viewGroup.parent as? ViewGroup)?.removeView(viewGroup)
-                    wrapper.addView(
-                        viewGroup,
-                        LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        )
-                    )
-                    wrapper.addView(hScroll)
-                    mainPopupWindow.contentView = wrapper
                     return@after
                 }
 

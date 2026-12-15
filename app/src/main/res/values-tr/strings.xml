@@ -863,6 +863,8 @@
     <string name="remove_caption_limit_title">Medya açıklama sınırını kaldır</string>
     <string name="remove_caption_limit_sum">Fotoğraf, video ve belge açıklamalarındaki 1024 karakter sınırını kaldırır</string>
     <string name="ios27_opt_translucent_header">Yarı şeffaf ana ekran üst barı (sabit mesaj stili)</string>
-    <string name="ios27_opt_dock_search">Alt dock üstünde Liquid Glass arama çubuğu</string>
+    <string name="ios27_opt_dock_search">Dock üstünde kompakt Liquid Glass arama hapı</string>
+    <string name="wpfb_dock_search">Dock üstü kayan arama hapı</string>
+    <string name="wpfb_dock_search_sum">Ana ekranda alt çubuğun üstünde ortalanmış kompakt Liquid Glass arama hapı gösterir</string>
     <string name="ios27_opt_hide_extra_icons">Ekstra üst bar ikonlarını (Grid / QR) (...) menüsüne gizle</string>
 </resources>

@@ -85,10 +85,15 @@ class SearchActivity : BaseActivity(), SearchAdapter.OnFeatureClickListener {
 
     override fun onFeatureClick(feature: SearchableFeature) {
         if (feature.fragmentType == SearchableFeature.FragmentType.ACTIVITY) {
-            if (feature.key == "jumpscary_random_editor") {
-                startActivity(Intent(this, JumpscaryRandomActivity::class.java))
-                finish()
+            when {
+                feature.key == "jumpscary_random_editor" ->
+                    startActivity(Intent(this, JumpscaryRandomActivity::class.java))
+                feature.parentKey == "themes_center" ->
+                    startActivity(Intent(this, ThemesActivity::class.java))
+                feature.parentKey == "floating_bar" ->
+                    startActivity(Intent(this, FloatingBarActivity::class.java))
             }
+            finish()
             return
         }
 
