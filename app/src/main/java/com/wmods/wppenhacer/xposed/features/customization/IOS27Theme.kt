@@ -306,6 +306,17 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         }.onFailure { logDebug(it) }
     }
 
+    private fun wpDump(v: View, d: Int) {
+        val id = runCatching { v.resources.getResourceEntryName(v.id) }.getOrDefault("-")
+        val loc = IntArray(2).also { v.getLocationOnScreen(it) }
+        val txt = if (v is TextView) " '${v.text.toString().take(12)}'" else ""
+        val color = (v.background as? ColorDrawable)?.color
+        android.util.Log.i("WPDUMP", "${"| ".repeat(d)}${v.javaClass.name} #$id tag=${v.tag} " +
+            "${loc[0]},${loc[1]} ${v.width}x${v.height} vis=${v.visibility} ty=${v.translationY} z=${v.z} " +
+            "bg=${v.background?.javaClass?.simpleName}:$color fg=${v.foreground?.javaClass?.simpleName}$txt")
+        if (v is ViewGroup) for (i in 0 until v.childCount) wpDump(v.getChildAt(i), d + 1)
+    }
+
     private fun isCompanionMenuPopup(popup: PopupWindow, spot: ActiveSpotlight): Boolean {
         if (popup === spot.popup) return false
         if (spot.menuPopup?.get() === popup) return true
@@ -801,6 +812,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         )
         activeSpotlight = spot
 
+        spotlightRoot.postDelayed({ wpDump(spotlightRoot, 0) }, 1500L)
         popup.contentView = spotlightRoot
         popup.width = WindowManager.LayoutParams.MATCH_PARENT
         popup.height = WindowManager.LayoutParams.MATCH_PARENT
