@@ -321,6 +321,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         val gap = dp(activity, 10f)
         val trayHost = tray?.parent as? FrameLayout
         trayHost?.layoutParams?.width = ViewGroup.LayoutParams.MATCH_PARENT
+        val pillId = Utils.getID("reactions_tray_container", "id")
 
         val msgScroll = object : ScrollView(activity) {
             var maxH = 100000
@@ -330,12 +331,15 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         }
         msgScroll.isVerticalScrollBarEnabled = false
         msgScroll.overScrollMode = View.OVER_SCROLL_NEVER
+
         val menuSlot = object : FrameLayout(activity) {
             var maxH = 100000
             override fun onMeasure(w: Int, h: Int) {
                 super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
             }
         }
+        menuSlot.clipChildren = false
+        menuSlot.clipToPadding = false
 
         var insertAt = if (trayHost != null) 1 else 0
         if (msg != null) {
@@ -353,11 +357,33 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         })
 
         fun findMenu(view: View): ViewGroup? {
-            if (view.javaClass.name.endsWith("MessageSelectionDropDownRecyclerView")) return view as? ViewGroup
+            if (view.javaClass.name.endsWith("MessageSelectionDropDownRecyclerView")) {
+                return view as? ViewGroup
+            }
             val group = view as? ViewGroup ?: return null
-            for (i in 0 until group.childCount) findMenu(group.getChildAt(i))?.let { return it }
+            for (i in 0 until group.childCount) {
+                findMenu(group.getChildAt(i))?.let { return it }
+            }
             return null
         }
+
+        fun findMenuByIdFallback(view: View): ViewGroup? {
+            val tag = view.tag?.toString().orEmpty()
+            if (tag.startsWith("wp_ios27_")) return null
+            if (isRecyclerView(view) || view is ListView) {
+                val entry = getEntryName(view).lowercase(Locale.ROOT)
+                if (entry.contains("dropdown") || entry.contains("selection") || entry.contains("menu")) {
+                    return view as? ViewGroup
+                }
+            }
+            val group = view as? ViewGroup ?: return null
+            for (i in 0 until group.childCount) {
+                findMenuByIdFallback(group.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+
+        fun locateMenu(): ViewGroup? = findMenu(root) ?: findMenuByIdFallback(root)
 
         fun paint(view: View, color: Int) {
             if (view is TextView) {
@@ -367,57 +393,112 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             } else if (view is ImageView) {
                 view.imageTintList = ColorStateList.valueOf(color)
             }
-            if (view is ViewGroup) for (i in 0 until view.childCount) paint(view.getChildAt(i), color)
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) paint(view.getChildAt(i), color)
+            }
         }
 
-        fun styleMenu(menu: ViewGroup) {
-            for (i in 0 until menu.childCount) {
-                val item = menu.getChildAt(i)
-                val isDelete = getEntryName(item) == "message_selection_action_delete"
+        fun styleMenu(m: ViewGroup) {
+            for (i in 0 until m.childCount) {
+                val item = m.getChildAt(i)
+                val isDelete = getEntryName(item) == "message_selection_action_delete" ||
+                    (item is ViewGroup && rowHasDeleteLabel(item)) ||
+                    (item is TextView && isDeleteActionLabel(item.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()))
                 paint(item, if (isDelete) dangerColor else palette.textPrimary)
             }
         }
 
         var menu: ViewGroup? = null
-        root.viewTreeObserver.addOnGlobalLayoutListener { menu?.let { styleMenu(it) } }
-        root.viewTreeObserver.addOnPreDrawListener {
-            if (menu == null) {
-                val found = findMenu(column)
-                if (found != null && found.width > 0 && found.childCount > 0) {
-                    menu = found
-                    val width = found.width
-                    (found.parent as? ViewGroup)?.removeView(found)
-                    val lp = found.layoutParams as? FrameLayout.LayoutParams
-                        ?: FrameLayout.LayoutParams(width, wrap)
-                    lp.width = width
-                    lp.height = wrap
-                    lp.gravity = Gravity.TOP or Gravity.START
-                    lp.setMargins(0, 0, 0, 0)
-                    menuSlot.addView(found, lp)
-                    applyGlassSheet(found, palette, 22f, false)
-                    styleMenu(found)
-                }
-            }
-            // WhatsApp'in kendi konumlandirmasini sifirla
-            menu?.let {
-                it.translationX = -it.left.toFloat()
-                it.translationY = -it.top.toFloat()
+
+        fun attachMenuToSlot(found: ViewGroup): Boolean {
+            if (menu === found && found.parent === menuSlot) return false
+            menu = found
+            val minW = dp(activity, 200f)
+            val maxW = (activity.resources.displayMetrics.widthPixels - dp(activity, 40f)).coerceAtLeast(minW)
+            val targetWidth = (found.width.takeIf { it >= minW }
+                ?: found.layoutParams?.width?.takeIf { it >= minW }
+                ?: dp(activity, 264f)).coerceAtMost(maxW)
+
+            if (found.parent !== menuSlot) {
+                (found.parent as? ViewGroup)?.removeView(found)
+                val lp = FrameLayout.LayoutParams(targetWidth, wrap, Gravity.TOP or Gravity.START)
+                menuSlot.addView(found, lp)
             }
 
-            if (tray != null && trayHost != null) {
-                val pillId = Utils.getID("reactions_tray_container", "id")
-                val pill = tray.findViewById<View>(pillId)
-                if (pill != null && pill.height > 0) {
-                    val height = pill.top * 2 + pill.height
-                    val hostLp = trayHost.layoutParams
-                    if (hostLp.height != height) {
-                        hostLp.height = height
-                        tray.layoutParams.height = height
-                        trayHost.layoutParams = hostLp
-                        tray.requestLayout()
+            found.visibility = View.VISIBLE
+            found.alpha = 1f
+            found.scaleX = 1f
+            found.scaleY = 1f
+            found.translationX = 0f
+            found.translationY = 0f
+            found.backgroundTintList = null
+            clearCardViewColorsOnly(found)
+            applyGlassSheet(found, palette, 22f, false)
+            val pad = dp(activity, 6f)
+            found.setPadding(
+                found.paddingLeft.coerceAtLeast(pad),
+                found.paddingTop.coerceAtLeast(pad),
+                found.paddingRight.coerceAtLeast(pad),
+                found.paddingBottom.coerceAtLeast(pad)
+            )
+            styleMenu(found)
+            found.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+                override fun onChildViewAdded(parent: View?, child: View?) {
+                    found.post { runCatching { styleMenu(found) } }
+                }
+                override fun onChildViewRemoved(parent: View?, child: View?) = Unit
+            })
+            menuSlot.visibility = View.VISIBLE
+            found.requestLayout()
+            menuSlot.requestLayout()
+            return true
+        }
+
+        // Pencereye baglanmadan ONCE menuyu tasi (onDetachedFromWindow tetiklenmez)
+        locateMenu()?.let { attachMenuToSlot(it) }
+
+        root.viewTreeObserver.addOnGlobalLayoutListener { menu?.let { styleMenu(it) } }
+        root.viewTreeObserver.addOnPreDrawListener {
+            var justAttached = false
+            if (menu == null || menu?.parent !== menuSlot) {
+                locateMenu()?.let { justAttached = attachMenuToSlot(it) }
+            }
+
+            menu?.let { m ->
+                if (m.visibility != View.VISIBLE) m.visibility = View.VISIBLE
+                if (m.alpha < 1f) m.alpha = 1f
+                if (m.scaleX != 1f) m.scaleX = 1f
+                if (m.scaleY != 1f) m.scaleY = 1f
+                (m.layoutParams as? ViewGroup.MarginLayoutParams)?.let { mlp ->
+                    if (mlp.leftMargin != 0 || mlp.topMargin != 0 || mlp.rightMargin != 0 || mlp.bottomMargin != 0) {
+                        mlp.setMargins(0, 0, 0, 0)
+                        m.layoutParams = mlp
                     }
                 }
-                // Tepsiyi ekrana gore ortala (tasmayi onler)
+                m.translationX = -m.left.toFloat()
+                m.translationY = -m.top.toFloat()
+                if (m.background == null) {
+                    m.backgroundTintList = null
+                    applyGlassSheet(m, palette, 22f, false)
+                }
+            }
+
+            // Menu gercekten menuSlot'a tasinmadan tray yuksekligini ASLA kucultme
+            if (tray != null && trayHost != null) {
+                val menuStillInTray = findMenu(tray) != null
+                if (menu != null && !menuStillInTray) {
+                    val pill = if (pillId > 0) tray.findViewById<View>(pillId) else null
+                    if (pill != null && pill.height > 0) {
+                        val height = pill.top * 2 + pill.height
+                        val hostLp = trayHost.layoutParams
+                        if (hostLp.height != height) {
+                            hostLp.height = height
+                            tray.layoutParams.height = height
+                            trayHost.layoutParams = hostLp
+                            tray.requestLayout()
+                        }
+                    }
+                }
                 val loc = IntArray(2)
                 trayHost.getLocationOnScreen(loc)
                 val wanted = ((root.width - tray.width) / 2).coerceAtLeast(0)
@@ -426,16 +507,20 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             }
 
             val top = getStatusBarHeight(activity) + dp(activity, 8f)
-            val usable = root.height - top - dp(activity, 28f)
+            val usable = (root.height - top - dp(activity, 28f)).coerceAtLeast(dp(activity, 320f))
             val chips = column.findViewWithTag<View>("wp_ios27_ctx_scroll")
             val fixed = (trayHost?.height ?: 0) + (chips?.height ?: 0) + gap * 3
-            val menuMax = (usable - fixed - dp(activity, 120f)).coerceAtLeast(dp(activity, 160f))
+            val menuMax = (usable - fixed - dp(activity, 150f)).coerceAtLeast(dp(activity, 180f))
             if (menuSlot.maxH != menuMax) {
                 menuSlot.maxH = menuMax
                 menuSlot.requestLayout()
             }
-            val msgMax = (usable - fixed - menuSlot.height.coerceAtMost(menuMax))
-                .coerceAtLeast(dp(activity, 120f))
+            val reservedMenuH = when {
+                menuSlot.height > 0 -> menuSlot.height.coerceAtMost(menuMax)
+                menu != null -> dp(activity, 240f).coerceAtMost(menuMax)
+                else -> 0
+            }
+            val msgMax = (usable - fixed - reservedMenuH).coerceAtLeast(dp(activity, 140f))
             if (msgScroll.maxH != msgMax) {
                 msgScroll.maxH = msgMax
                 msgScroll.requestLayout()
@@ -447,7 +532,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 colLp.topMargin = y
                 column.layoutParams = colLp
             }
-            true
+            !justAttached
         }
     }
 
@@ -745,7 +830,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurTarget != null) {
             runCatching {
                 blurTarget.setRenderEffect(
-                    RenderEffect.createBlurEffect(28f, 28f, Shader.TileMode.CLAMP)
+                    RenderEffect.createBlurEffect(dp(activity, 24f).toFloat().coerceIn(64f, 100f), dp(activity, 24f).toFloat().coerceIn(64f, 100f), Shader.TileMode.CLAMP)
                 )
                 popupBlurTargets[popup] = WeakReference(blurTarget)
             }
