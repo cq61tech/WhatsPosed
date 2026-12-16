@@ -653,7 +653,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             })
         }
 
-        val itemGravity = if (alignRight) Gravity.END else Gravity.START
+        val itemGravity = Gravity.CENTER_HORIZONTAL
         val column = LinearLayout(activity).apply {
             tag = "wp_ios27_spotlight_col"
             orientation = LinearLayout.VERTICAL
