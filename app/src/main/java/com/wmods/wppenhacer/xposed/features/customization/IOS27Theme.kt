@@ -306,15 +306,149 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         }.onFailure { logDebug(it) }
     }
 
-    private fun wpDump(v: View, d: Int, f: java.io.File) {
-        val id = runCatching { v.resources.getResourceEntryName(v.id) }.getOrDefault("-")
-        val loc = IntArray(2).also { v.getLocationOnScreen(it) }
-        val txt = if (v is TextView) " '${v.text.toString().take(12)}'" else ""
-        val color = (v.background as? ColorDrawable)?.color
-        f.appendText("${"| ".repeat(d)}${v.javaClass.name} #$id tag=${v.tag} " +
-            "${loc[0]},${loc[1]} ${v.width}x${v.height} vis=${v.visibility} ty=${v.translationY} z=${v.z} " +
-            "bg=${v.background?.javaClass?.simpleName}:$color fg=${v.foreground?.javaClass?.simpleName}$txt\n")
-        if (v is ViewGroup) for (i in 0 until v.childCount) wpDump(v.getChildAt(i), d + 1, f)
+    // reactions_tray_layout, aksiyon menusunu kendi child'i olarak tutuyor:
+    // menuyu oradan alip mesajin altina tasiyoruz.
+    private fun installSpotlightLayout(
+        activity: Activity,
+        root: FrameLayout,
+        column: LinearLayout,
+        tray: View?,
+        msg: View?,
+        palette: IosPalette,
+        dangerColor: Int
+    ) {
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        val gap = dp(activity, 10f)
+        val trayHost = tray?.parent as? FrameLayout
+        trayHost?.layoutParams?.width = ViewGroup.LayoutParams.MATCH_PARENT
+
+        val msgScroll = object : ScrollView(activity) {
+            var maxH = 100000
+            override fun onMeasure(w: Int, h: Int) {
+                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
+            }
+        }
+        msgScroll.isVerticalScrollBarEnabled = false
+        msgScroll.overScrollMode = View.OVER_SCROLL_NEVER
+        val menuSlot = object : FrameLayout(activity) {
+            var maxH = 100000
+            override fun onMeasure(w: Int, h: Int) {
+                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
+            }
+        }
+
+        var insertAt = if (trayHost != null) 1 else 0
+        if (msg != null) {
+            insertAt = column.indexOfChild(msg)
+            column.removeView(msg)
+            msgScroll.addView(msg, FrameLayout.LayoutParams(wrap, wrap, Gravity.CENTER_HORIZONTAL))
+            column.addView(msgScroll, insertAt, LinearLayout.LayoutParams(wrap, wrap).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            })
+            insertAt++
+        }
+        column.addView(menuSlot, insertAt, LinearLayout.LayoutParams(wrap, wrap).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = gap
+        })
+
+        fun findMenu(view: View): ViewGroup? {
+            if (view.javaClass.name.endsWith("MessageSelectionDropDownRecyclerView")) return view as? ViewGroup
+            val group = view as? ViewGroup ?: return null
+            for (i in 0 until group.childCount) findMenu(group.getChildAt(i))?.let { return it }
+            return null
+        }
+
+        fun paint(view: View, color: Int) {
+            if (view is TextView) {
+                view.setTextColor(color)
+                view.compoundDrawableTintList = ColorStateList.valueOf(color)
+                resolveSfForTypeface(view.typeface)?.let { view.typeface = it }
+            } else if (view is ImageView) {
+                view.imageTintList = ColorStateList.valueOf(color)
+            }
+            if (view is ViewGroup) for (i in 0 until view.childCount) paint(view.getChildAt(i), color)
+        }
+
+        fun styleMenu(menu: ViewGroup) {
+            for (i in 0 until menu.childCount) {
+                val item = menu.getChildAt(i)
+                val isDelete = getEntryName(item) == "message_selection_action_delete"
+                paint(item, if (isDelete) dangerColor else palette.textPrimary)
+            }
+        }
+
+        var menu: ViewGroup? = null
+        root.viewTreeObserver.addOnGlobalLayoutListener { menu?.let { styleMenu(it) } }
+        root.viewTreeObserver.addOnPreDrawListener {
+            if (menu == null) {
+                val found = findMenu(column)
+                if (found != null && found.width > 0 && found.childCount > 0) {
+                    menu = found
+                    val width = found.width
+                    (found.parent as? ViewGroup)?.removeView(found)
+                    val lp = found.layoutParams as? FrameLayout.LayoutParams
+                        ?: FrameLayout.LayoutParams(width, wrap)
+                    lp.width = width
+                    lp.height = wrap
+                    lp.gravity = Gravity.TOP or Gravity.START
+                    lp.setMargins(0, 0, 0, 0)
+                    menuSlot.addView(found, lp)
+                    applyGlassSheet(found, palette, 22f, false)
+                    styleMenu(found)
+                }
+            }
+            // WhatsApp'in kendi konumlandirmasini sifirla
+            menu?.let {
+                it.translationX = -it.left.toFloat()
+                it.translationY = -it.top.toFloat()
+            }
+
+            if (tray != null && trayHost != null) {
+                val pillId = Utils.getID("reactions_tray_container", "id")
+                val pill = tray.findViewById<View>(pillId)
+                if (pill != null && pill.height > 0) {
+                    val height = pill.top * 2 + pill.height
+                    val hostLp = trayHost.layoutParams
+                    if (hostLp.height != height) {
+                        hostLp.height = height
+                        tray.layoutParams.height = height
+                        trayHost.layoutParams = hostLp
+                        tray.requestLayout()
+                    }
+                }
+                // Tepsiyi ekrana gore ortala (tasmayi onler)
+                val loc = IntArray(2)
+                trayHost.getLocationOnScreen(loc)
+                val wanted = ((root.width - tray.width) / 2).coerceAtLeast(0)
+                tray.translationX = (wanted - loc[0] - tray.left).toFloat()
+                tray.translationY = -tray.top.toFloat()
+            }
+
+            val top = getStatusBarHeight(activity) + dp(activity, 8f)
+            val usable = root.height - top - dp(activity, 28f)
+            val chips = column.findViewWithTag<View>("wp_ios27_ctx_scroll")
+            val fixed = (trayHost?.height ?: 0) + (chips?.height ?: 0) + gap * 3
+            val menuMax = (usable - fixed - dp(activity, 120f)).coerceAtLeast(dp(activity, 160f))
+            if (menuSlot.maxH != menuMax) {
+                menuSlot.maxH = menuMax
+                menuSlot.requestLayout()
+            }
+            val msgMax = (usable - fixed - menuSlot.height.coerceAtMost(menuMax))
+                .coerceAtLeast(dp(activity, 120f))
+            if (msgScroll.maxH != msgMax) {
+                msgScroll.maxH = msgMax
+                msgScroll.requestLayout()
+            }
+
+            val colLp = column.layoutParams as FrameLayout.LayoutParams
+            val y = (top + (usable - column.height) / 2).coerceAtLeast(top)
+            if (colLp.topMargin != y) {
+                colLp.topMargin = y
+                column.layoutParams = colLp
+            }
+            true
+        }
     }
 
     private fun isCompanionMenuPopup(popup: PopupWindow, spot: ActiveSpotlight): Boolean {
@@ -677,7 +811,6 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         // 1) TOP: Reaction tray (locked at translation 0 so WhatsApp never shifts it to top corner)
         if (trayBranch != null) {
             applyGlassSheet(trayBranch, palette, 28f, topOnly = false)
-            lockViewZeroTranslation(trayBranch)
             val trayHost = FrameLayout(activity).apply {
                 clipChildren = false
                 clipToPadding = false
@@ -689,7 +822,6 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                     )
                 )
             }
-            lockViewZeroTranslation(trayHost)
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -710,7 +842,6 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 setImageBitmap(snapshot.bitmap)
                 adjustViewBounds = true
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                maxHeight = maxBubbleH
                 maxWidth = maxBubbleW
                 elevation = dp(activity, 10f).toFloat()
                 isClickable = true
@@ -812,7 +943,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         )
         activeSpotlight = spot
 
-        spotlightRoot.postDelayed({ runCatching { val f = java.io.File(activity.filesDir, "wpdump.txt"); f.writeText("WPDUMP v2\n"); wpDump(spotlightRoot, 0, f) } }, 1500L)
+        installSpotlightLayout(activity, spotlightRoot, column, trayBranch, msgView, palette, dangerColor)
         popup.contentView = spotlightRoot
         popup.width = WindowManager.LayoutParams.MATCH_PARENT
         popup.height = WindowManager.LayoutParams.MATCH_PARENT
@@ -1032,6 +1163,38 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
 
         if (maxX <= minX + 8 || maxY <= minY + 8) {
             return MessageSnapshot(rawBmp, rowLoc[1], alignRight = false)
+        }
+
+        // Tarih ayraci balondan seffaf bir seritle ayrilir: en yuksek parcanin ustunu at
+        if (maxY >= 0) {
+            val minGap = dp(row.context, 3f)
+            var segStart = -1
+            var lastFilled = -1
+            var bestStart = minY
+            var bestHeight = 0
+            for (yy in minY..maxY step 2) {
+                val offset = yy * w
+                if ((0 until w step 2).none { (pixels[offset + it] ushr 24) > 24 }) continue
+                if (segStart < 0 || yy - lastFilled > minGap) segStart = yy
+                lastFilled = yy
+                if (yy - segStart > bestHeight) {
+                    bestHeight = yy - segStart
+                    bestStart = segStart
+                }
+            }
+            if (bestStart > minY) {
+                minY = bestStart
+                minX = w
+                maxX = -1
+                for (yy in minY..maxY step 2) {
+                    for (xx in 0 until w step 2) {
+                        if ((pixels[yy * w + xx] ushr 24) > 24) {
+                            if (xx < minX) minX = xx
+                            if (xx > maxX) maxX = xx
+                        }
+                    }
+                }
+            }
         }
 
         val pad = dp(row.context, 2f)
