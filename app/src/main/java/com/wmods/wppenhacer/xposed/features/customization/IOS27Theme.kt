@@ -188,6 +188,39 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             }
 
             PopupWindow::class.java.resolve().method {
+                name = "setTouchInterceptor"
+            }.hookAll {
+                before {
+                    val popup = instance as? PopupWindow ?: return@before
+                    if (popupCls.isInstance(popup) && args.isNotEmpty() && args[0] != null) {
+                        args[0] = null
+                    }
+                }
+            }
+
+            PopupWindow::class.java.resolve().method {
+                name = "setTouchable"
+            }.hookAll {
+                before {
+                    val popup = instance as? PopupWindow ?: return@before
+                    if (popupCls.isInstance(popup) && args.firstOrNull() == false) {
+                        args[0] = true
+                    }
+                }
+            }
+
+            PopupWindow::class.java.resolve().method {
+                name = "setFocusable"
+            }.hookAll {
+                before {
+                    val popup = instance as? PopupWindow ?: return@before
+                    if (popupCls.isInstance(popup) && args.firstOrNull() == false) {
+                        args[0] = true
+                    }
+                }
+            }
+
+            PopupWindow::class.java.resolve().method {
                 name = "showAtLocation"
             }.hookAll {
                 before {
@@ -269,6 +302,10 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 before {
                     val popup = instance as? PopupWindow ?: return@before
                     if (reenteringPopupUpdate.contains(popup)) return@before
+                    if (popupCls.isInstance(popup) && popupTransformed.contains(popup)) {
+                        result = null
+                        return@before
+                    }
                     val spot = activeSpotlight ?: return@before
                     if (spot.menuPopup?.get() !== popup) return@before
                     if (args.size >= 4 && args[0] is Int && args[1] is Int) {
@@ -536,18 +573,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         }
     }
 
-    private fun isCompanionMenuPopup(popup: PopupWindow, spot: ActiveSpotlight): Boolean {
-        if (popup === spot.popup) return false
-        if (spot.menuPopup?.get() === popup) return true
-        if (spot.menuPopup?.get() != null) return false
-        if (android.os.SystemClock.uptimeMillis() - spot.createdAtMs > 1800L) return false
-        val act = spot.activity.get() ?: return false
-        if (act.isFinishing || act.isDestroyed || !isConversationActivity(act)) return false
-        val content = popup.contentView ?: return false
-        val tag = content.tag?.toString().orEmpty()
-        if (tag.startsWith("wp_ios27_") || tag.startsWith("wp_chat_")) return false
-        return content is ViewGroup && content.childCount > 0
-    }
+    private fun isCompanionMenuPopup(popup: PopupWindow, spot: ActiveSpotlight): Boolean = false
 
     private fun bindCompanionMenuPopup(popup: PopupWindow, spot: ActiveSpotlight): Pair<Int, Int> {
         spot.menuPopup = WeakReference(popup)
@@ -1035,6 +1061,8 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         popup.isFocusable = true
         popup.isOutsideTouchable = true
+        popup.isTouchable = true
+        runCatching { popup.setTouchInterceptor(null) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { popup.isClippingEnabled = false }
         }
@@ -1047,6 +1075,8 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             .start()
 
         spotlightRoot.post {
+            runCatching { popup.setTouchInterceptor(null) }
+            runCatching { spotlightRoot.rootView?.setOnTouchListener(null) }
             if (trayBranch != null) {
                 trayBranch.translationX = 0f
                 trayBranch.translationY = 0f
