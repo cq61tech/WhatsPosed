@@ -76,7 +76,47 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         var topOffsetWatcherAttached = false
         var bottomFloated = false
         var scrollBottomWatcherAttached = false
+        var cleanupAttached = false
+        var contentRef: java.lang.ref.WeakReference<View>? = null
+        var listRef: java.lang.ref.WeakReference<View>? = null
+        var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+        var listScrollListener: ViewTreeObserver.OnScrollChangedListener? = null
+        var elasticScrollListener: ViewTreeObserver.OnScrollChangedListener? = null
         val origScrollBottomMargins = WeakHashMap<View, Int>()
+
+        fun cleanup() {
+            for (d in drawables) {
+                d.detach()
+                d.release()
+            }
+            drawables.clear()
+            globalLayoutListener?.let { gl ->
+                contentRef?.get()?.viewTreeObserver?.let { vto ->
+                    if (vto.isAlive) vto.removeOnGlobalLayoutListener(gl)
+                }
+            }
+            listScrollListener?.let { sl ->
+                listRef?.get()?.viewTreeObserver?.let { vto ->
+                    if (vto.isAlive) vto.removeOnScrollChangedListener(sl)
+                }
+            }
+            elasticScrollListener?.let { esl ->
+                listRef?.get()?.viewTreeObserver?.let { vto ->
+                    if (vto.isAlive) vto.removeOnScrollChangedListener(esl)
+                }
+            }
+            globalLayoutListener = null
+            listScrollListener = null
+            elasticScrollListener = null
+            contentRef = null
+            listRef = null
+            elasticAttached = false
+            listListenerAttached = false
+            sendWatcherAttached = false
+            topOffsetWatcherAttached = false
+            scrollBottomWatcherAttached = false
+            cleanupAttached = false
+        }
     }
 
     private val holders = WeakHashMap<Activity, ChatGlassHolder>()
@@ -211,6 +251,18 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         val dark = isDark(activity)
         val holder = holderOf(activity)
+        if (!holder.cleanupAttached) {
+            holder.cleanupAttached = true
+            holder.contentRef = java.lang.ref.WeakReference(content)
+            content.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {}
+                override fun onViewDetachedFromWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                    holder.cleanup()
+                    holders.remove(activity)
+                }
+            })
+        }
 
         val toolbar = findByName(activity, "toolbar") as? ViewGroup
         val topAnchor: View? = findByName(activity, "search_fragment_and_toolbar")
@@ -350,15 +402,15 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             findByName(activity, "whatsapp_toolbar_home")?.let { navHome ->
                 val lp = navHome.layoutParams
                 if (lp != null) {
-                    lp.width = dp(activity, 24f)
-                    lp.height = dp(activity, 24f)
+                    lp.width = dp(activity, 22f)
+                    lp.height = dp(activity, 22f)
                     if (lp is ViewGroup.MarginLayoutParams) {
                         lp.marginStart = 0
-                        lp.marginEnd = dp(activity, 2f)
+                        lp.marginEnd = dp(activity, 1f)
                     }
                     navHome.layoutParams = lp
                 }
-                navHome.setPadding(dp(activity, 2f), dp(activity, 2f), dp(activity, 2f), dp(activity, 2f))
+                navHome.setPadding(dp(activity, 1f), dp(activity, 1f), dp(activity, 1f), dp(activity, 1f))
                 if (iosThinIcons && navHome is ImageView && navHome.tag != "wp_ios_chevron") {
                     navHome.tag = "wp_ios_chevron"
                     navHome.imageTintList = null
@@ -371,6 +423,23 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     )
                 }
             }
+            findByName(activity, "contact_photo_view")?.let { photoWrap ->
+                val lp = photoWrap.layoutParams
+                if (lp != null) {
+                    val wrapSz = dp(activity, 34f)
+                    lp.width = wrapSz
+                    lp.height = wrapSz
+                    if (lp is ViewGroup.MarginLayoutParams) {
+                        lp.marginStart = dp(activity, 1f)
+                        lp.marginEnd = 0
+                    }
+                    if (lp is LinearLayout.LayoutParams) {
+                        lp.gravity = Gravity.CENTER_VERTICAL
+                    }
+                    photoWrap.layoutParams = lp
+                }
+                photoWrap.setPadding(0, 0, 0, 0)
+            }
             findByName(activity, "conversation_contact_photo")?.let { photo ->
                 val lp = photo.layoutParams
                 if (lp != null) {
@@ -378,10 +447,20 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     lp.width = sz
                     lp.height = sz
                     if (lp is ViewGroup.MarginLayoutParams) {
-                        lp.marginStart = dp(activity, 1f)
-                        lp.marginEnd = dp(activity, 1f)
+                        lp.marginStart = 0
+                        lp.marginEnd = 0
                     }
                     photo.layoutParams = lp
+                }
+            }
+            findByName(activity, "transition_start")?.let { tr ->
+                tr.layoutParams?.let { lp ->
+                    val sz = dp(activity, 31f)
+                    if (lp.width != sz || lp.height != sz) {
+                        lp.width = sz
+                        lp.height = sz
+                        tr.layoutParams = lp
+                    }
                 }
             }
             if (backView != null && backView.visibility == View.VISIBLE) {
@@ -411,7 +490,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 )
             }
 
-            // 2) Wide Contact Name island (expands cleanly into available toolbar space)
+            // 2) Wide Contact Name island (RelativeLayout custom_view icinde de tam genisler)
             val contactPill = findByName(activity, "conversation_contact")
                 ?: findByName(activity, "conversation_contact_name")?.parent as? View
             if (contactPill != null && contactPill !== tb) {
@@ -420,20 +499,27 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     contactPill.gravity = Gravity.CENTER_VERTICAL
                 }
                 val contactParent = contactPill.parent as? View
-                val clp = contactPill.layoutParams
-                if (contactParent === tb && clp != null) {
-                    clp.width = ViewGroup.LayoutParams.MATCH_PARENT
-                    contactPill.layoutParams = clp
-                } else if (contactParent is LinearLayout &&
-                    contactParent.orientation == LinearLayout.HORIZONTAL &&
-                    clp is LinearLayout.LayoutParams
-                ) {
-                    val pLp = contactParent.layoutParams
-                    if (pLp != null && (contactParent.parent === tb || pLp.width == ViewGroup.LayoutParams.MATCH_PARENT)) {
-                        if (contactParent.parent === tb && pLp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
+                if (contactParent != null && contactParent !== tb && contactParent.parent === tb) {
+                    contactParent.layoutParams?.let { pLp ->
+                        if (pLp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
                             pLp.width = ViewGroup.LayoutParams.MATCH_PARENT
                             contactParent.layoutParams = pLp
                         }
+                    }
+                }
+                val clp = contactPill.layoutParams
+                when {
+                    contactParent === tb && clp != null -> {
+                        clp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                        contactPill.layoutParams = clp
+                    }
+                    contactParent is RelativeLayout && clp != null -> {
+                        clp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                        contactPill.layoutParams = clp
+                    }
+                    contactParent is LinearLayout &&
+                        contactParent.orientation == LinearLayout.HORIZONTAL &&
+                        clp is LinearLayout.LayoutParams -> {
                         clp.width = 0
                         clp.weight = 1f
                         contactPill.layoutParams = clp
@@ -468,16 +554,16 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     isCircle = false,
                     dark = dark,
                     radiusDp = 21f,
-                    padHDp = 9f,
+                    padHDp = 8f,
                     padVDp = 2f
                 )
                 setHorizontalMargins(contactPill, dp(activity, 3f), dp(activity, 3f))
-                if (contactPill.minimumWidth < dp(activity, 136f)) {
-                    contactPill.minimumWidth = dp(activity, 136f)
+                if (contactPill.minimumWidth < dp(activity, 140f)) {
+                    contactPill.minimumWidth = dp(activity, 140f)
                 }
             }
 
-            // 3) Clean Right Action Menu island (no left-edge icon clipping)
+            // 3) Compact Right Action Menu island (basliga ~55dp acar, menuitem_overflow yatay ...)
             val actionMenu = findActionMenuView(tb)
             if (actionMenu != null && actionMenu.childCount > 0) {
                 setSleekIslandHeight(actionMenu, sleekTopH)
@@ -486,24 +572,45 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     mlp.bottomMargin = 0
                     actionMenu.layoutParams = mlp
                 }
-                val tightPad = dp(activity, 4f)
+                val tightPad = dp(activity, 2f)
+                val maxGap = dp(activity, 1f)
                 for (i in 0 until actionMenu.childCount) {
                     val item = actionMenu.getChildAt(i)
+                    val itemEntry = if (item.id != View.NO_ID && item.id > 0) {
+                        runCatching { item.resources.getResourceEntryName(item.id) }.getOrDefault("")
+                    } else ""
+                    val isOverflow = itemEntry == "menuitem_overflow" ||
+                        item.javaClass.simpleName.contains("Overflow", ignoreCase = true)
+
                     item.minimumWidth = 0
                     item.minimumHeight = 0
-                    item.scaleX = 0.92f
-                    item.scaleY = 0.92f
+                    item.scaleX = 0.86f
+                    item.scaleY = 0.86f
                     item.setPadding(
                         min(item.paddingLeft, tightPad),
                         0,
                         min(item.paddingRight, tightPad),
                         0
                     )
-                    if (iosThinIcons &&
-                        item is ImageView &&
-                        item.javaClass.simpleName.contains("Overflow", ignoreCase = true) &&
-                        item.tag != "wp_ios_more_dots"
-                    ) {
+                    val targetW = when {
+                        isOverflow -> dp(activity, 28f)
+                        item is ViewGroup -> dp(activity, 36f)
+                        item is ImageButton -> dp(activity, 40f)
+                        else -> dp(activity, 34f)
+                    }
+                    item.layoutParams?.let { ilp ->
+                        var changed = false
+                        if (ilp.width != targetW) {
+                            ilp.width = targetW
+                            changed = true
+                        }
+                        if (ilp is ViewGroup.MarginLayoutParams) {
+                            if (ilp.marginStart > maxGap) { ilp.marginStart = maxGap; changed = true }
+                            if (ilp.marginEnd > maxGap) { ilp.marginEnd = maxGap; changed = true }
+                        }
+                        if (changed) item.layoutParams = ilp
+                    }
+                    if (iosThinIcons && isOverflow && item is ImageView && item.tag != "wp_ios_more_dots") {
                         item.tag = "wp_ios_more_dots"
                         item.imageTintList = null
                         item.setImageDrawable(
@@ -524,7 +631,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     isCircle = false,
                     dark = dark,
                     radiusDp = 21f,
-                    padHDp = 6f,
+                    padHDp = 4f,
                     padVDp = 0f
                 )
             }
@@ -628,16 +735,16 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 inputCard.minimumHeight = dp(activity, 38f)
                 entry?.apply {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-                    setPadding(paddingLeft, dp(activity, 7f), paddingRight, dp(activity, 7f))
+                    setPadding(paddingLeft, dp(activity, 6f), paddingRight, dp(activity, 6f))
                 }
             }
-            if (iosThinIcons && inputCard is ViewGroup) {
+            if ((iosThinIcons || iosCompactComposer) && inputCard is ViewGroup) {
                 fun styleComposerIcons(node: View, depth: Int) {
                     if (depth > 4) return
                     val entryName = if (node.id != View.NO_ID && node.id > 0) {
                         runCatching { node.resources.getResourceEntryName(node.id) }.getOrDefault("").lowercase()
                     } else ""
-                    if (node is ImageView) {
+                    if (iosThinIcons && node is ImageView) {
                         when {
                             entryName == "input_attach_button" || entryName.contains("attach") -> {
                                 if (node.tag != "wp_ios_plus_icon") {
@@ -667,11 +774,25 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                             }
                         }
                     }
-                    if (iosCompactComposer && node is ImageView && node.layoutParams != null) {
-                        val maxW = dp(activity, 34f)
-                        if (node.layoutParams.width > maxW) {
-                            node.layoutParams.width = maxW
-                            node.requestLayout()
+                    if (iosCompactComposer && node is ImageView) {
+                        val isComposerIcon = entryName == "emoji_picker_btn" ||
+                            entryName == "input_attach_button" ||
+                            entryName == "camera_btn" ||
+                            entryName.contains("attach") ||
+                            entryName.contains("camera") ||
+                            entryName.contains("emoji")
+                        if (isComposerIcon) {
+                            node.minimumWidth = 0
+                            node.minimumHeight = 0
+                            val targetW = dp(activity, 36f)
+                            val targetH = dp(activity, 40f)
+                            node.layoutParams?.let { lp ->
+                                if (lp.width != targetW || lp.height != targetH) {
+                                    lp.width = targetW
+                                    lp.height = targetH
+                                    node.layoutParams = lp
+                                }
+                            }
                         }
                     }
                     if (node is ViewGroup) {
@@ -688,8 +809,8 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 holder = holder,
                 isCircle = false,
                 dark = dark,
-                radiusDp = if (iosCompactComposer) 21f else 26f,
-                padHDp = if (iosCompactComposer) 7f else 6f,
+                radiusDp = if (iosCompactComposer) 20f else 26f,
+                padHDp = 6f,
                 padVDp = if (iosCompactComposer) 0f else 2f
             )
         }
@@ -705,10 +826,14 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 val isSendBtn = btnName == "send"
                 if (iosCompactComposer) {
                     val compactSz = dp(activity, 40f)
+                    btn.minimumWidth = 0
+                    btn.minimumHeight = 0
                     btn.layoutParams?.let { lp ->
-                        if (lp.width > compactSz || lp.height > compactSz) {
+                        if (lp.width != compactSz || lp.height != compactSz) {
                             lp.width = compactSz
                             lp.height = compactSz
+                            if (lp is FrameLayout.LayoutParams) lp.gravity = Gravity.CENTER
+                            else if (lp is RelativeLayout.LayoutParams) lp.addRule(RelativeLayout.CENTER_IN_PARENT)
                             btn.layoutParams = lp
                         }
                     }
@@ -829,32 +954,40 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         }
         syncScrollBottomButton()
 
-        // Watch send_container so when 'send' ViewStub inflates on typing, it gets Liquid Glass too
+        // Watch send_container via addOnLayoutChangeListener (WhatsApp hierarchy listener'ini ezmez)
         if (!holder.sendWatcherAttached) {
             val sendContainer = findByName(activity, "send_container") as? ViewGroup
             if (sendContainer != null) {
                 holder.sendWatcherAttached = true
-                sendContainer.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
-                    override fun onChildViewAdded(parent: View?, child: View?) {
-                        sendContainer.post { runCatching { styleBottomActionButtons() } }
-                    }
-                    override fun onChildViewRemoved(parent: View?, child: View?) {}
-                })
+                val restyleBtns = Runnable { runCatching { styleBottomActionButtons() } }
+                sendContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    sendContainer.removeCallbacks(restyleBtns)
+                    sendContainer.post(restyleBtns)
+                }
             }
         }
 
         if (!holder.scrollBottomWatcherAttached) {
             holder.scrollBottomWatcherAttached = true
-            content.viewTreeObserver.addOnGlobalLayoutListener {
+            holder.contentRef = java.lang.ref.WeakReference(content)
+            val gl = ViewTreeObserver.OnGlobalLayoutListener {
                 runCatching { syncScrollBottomButton() }
             }
+            holder.globalLayoutListener = gl
+            content.viewTreeObserver.addOnGlobalLayoutListener(gl)
         }
 
         if (list != null && !holder.listListenerAttached) {
             holder.listListenerAttached = true
-            list.viewTreeObserver.addOnScrollChangedListener {
+            holder.listRef = java.lang.ref.WeakReference(list)
+            val sl = ViewTreeObserver.OnScrollChangedListener {
                 runCatching { syncScrollBottomButton() }
                 for (d in holder.drawables) d.requestCapture()
+            }
+            holder.listScrollListener = sl
+            list.viewTreeObserver.addOnScrollChangedListener(sl)
+        }
+        for (d in holder.drawables) d.requestCapture()
             }
         }
         for (d in holder.drawables) d.requestCapture()
@@ -896,20 +1029,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         topBranch.addOnLayoutChangeListener(layoutWatcher)
         listBranch.addOnLayoutChangeListener(layoutWatcher)
 
-        val hierarchyWatcher = object : ViewGroup.OnHierarchyChangeListener {
-            override fun onChildViewAdded(parent: View?, child: View?) {
-                topBranch.removeCallbacks(syncRunnable)
-                topBranch.post(syncRunnable)
-            }
-            override fun onChildViewRemoved(parent: View?, child: View?) {
-                topBranch.removeCallbacks(syncRunnable)
-                topBranch.post(syncRunnable)
-            }
-        }
-        topLca.setOnHierarchyChangeListener(hierarchyWatcher)
-        if (listBranch is ViewGroup) {
-            listBranch.setOnHierarchyChangeListener(hierarchyWatcher)
-        }
+        topLca.addOnLayoutChangeListener(layoutWatcher)
     }
 
     private fun syncTopOffsetsAndBanners(
@@ -936,6 +1056,54 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             val contactV = findByName(activity, "conversation_contact")
                 ?: findByName(activity, "conversation_contact_name")?.parent as? View
             val actionV = findActionMenuView(toolbar)
+            if (actionV != null && actionV.childCount > 0) {
+                val iosThinSync = ThemeCoordinator.isIos27(xprefs) && xprefs.getBoolean("ios27_ios_icons", true)
+                val iconColSync = if (dark) Color.WHITE else 0xFF1C1C1E.toInt()
+                val tightPadSync = dp(activity, 2f)
+                val maxGapSync = dp(activity, 1f)
+                for (i in 0 until actionV.childCount) {
+                    val item = actionV.getChildAt(i)
+                    val itemEntry = if (item.id != View.NO_ID && item.id > 0) {
+                        runCatching { item.resources.getResourceEntryName(item.id) }.getOrDefault("")
+                    } else ""
+                    val isOverflow = itemEntry == "menuitem_overflow" ||
+                        item.javaClass.simpleName.contains("Overflow", ignoreCase = true)
+                    item.minimumWidth = 0
+                    item.minimumHeight = 0
+                    item.scaleX = 0.86f
+                    item.scaleY = 0.86f
+                    item.setPadding(min(item.paddingLeft, tightPadSync), 0, min(item.paddingRight, tightPadSync), 0)
+                    val targetW = when {
+                        isOverflow -> dp(activity, 28f)
+                        item is ViewGroup -> dp(activity, 36f)
+                        item is ImageButton -> dp(activity, 40f)
+                        else -> dp(activity, 34f)
+                    }
+                    item.layoutParams?.let { ilp ->
+                        var changed = false
+                        if (ilp.width != targetW) {
+                            ilp.width = targetW
+                            changed = true
+                        }
+                        if (ilp is ViewGroup.MarginLayoutParams) {
+                            if (ilp.marginStart > maxGapSync) { ilp.marginStart = maxGapSync; changed = true }
+                            if (ilp.marginEnd > maxGapSync) { ilp.marginEnd = maxGapSync; changed = true }
+                        }
+                        if (changed) item.layoutParams = ilp
+                    }
+                    if (iosThinSync && isOverflow && item is ImageView && item.tag != "wp_ios_more_dots") {
+                        item.tag = "wp_ios_more_dots"
+                        item.imageTintList = null
+                        item.setImageDrawable(
+                            IosThinIconDrawable(
+                                IosThinIconKind.MORE_HORIZONTAL,
+                                iconColSync,
+                                activity.resources.displayMetrics.density
+                            )
+                        )
+                    }
+                }
+            }
             val refV = backV?.takeIf { it.visibility == View.VISIBLE && it.height > 0 }
                 ?: contactV?.takeIf { it.visibility == View.VISIBLE && it.height > 0 }
             if (refV != null) {
@@ -1219,17 +1387,17 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             })
         }
 
-        val existing = view.background as? LiquidIslandDrawable
-        if (existing != null) {
-            existing.requestCapture()
-            return
-        }
-
         val tintColor = when {
             preserveAccentTint && dark -> Color.argb(82, 16, 126, 90)
             preserveAccentTint && !dark -> Color.argb(94, 20, 160, 114)
             dark -> Color.argb(40, 16, 24, 34)
             else -> Color.argb(72, 250, 253, 255)
+        }
+
+        val existing = view.background as? LiquidIslandDrawable
+        if (existing != null) {
+            existing.updateStyle(radiusPx, isCircle, tintColor, dark)
+            return
         }
 
         val drawable = LiquidIslandDrawable(
@@ -1397,18 +1565,20 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         bindVisibleMessageRows(activity, list)
         if (holder.elasticAttached) return
         holder.elasticAttached = true
+        holder.listRef = java.lang.ref.WeakReference(list)
 
-        list.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
-            override fun onChildViewAdded(parent: View?, child: View?) {
-                if (child != null) bindElasticToRow(activity, child)
-            }
-            override fun onChildViewRemoved(parent: View?, child: View?) {}
-        })
+        val rebindRows = Runnable { runCatching { bindVisibleMessageRows(activity, list) } }
+        list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            list.removeCallbacks(rebindRows)
+            list.post(rebindRows)
+        }
 
         if (list is AbsListView) {
-            list.viewTreeObserver.addOnScrollChangedListener {
-                bindVisibleMessageRows(activity, list)
+            val esl = ViewTreeObserver.OnScrollChangedListener {
+                runCatching { bindVisibleMessageRows(activity, list) }
             }
+            holder.elasticScrollListener = esl
+            list.viewTreeObserver.addOnScrollChangedListener(esl)
         }
     }
 
@@ -1680,14 +1850,15 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         private val target: View,
         private val backdropRoot: ViewGroup,
         private val excludeSet: Set<View>,
-        private val radiusPx: Float,
-        private val isCircle: Boolean,
-        private val tintColor: Int,
-        private val dark: Boolean,
+        private var radiusPx: Float,
+        private var isCircle: Boolean,
+        private var tintColor: Int,
+        private var dark: Boolean,
         private val density: Float
     ) : Drawable() {
 
         private val rect = RectF()
+        private val edgeRect = RectF()
         private val matrix = Matrix()
         private val backdropPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.60f) })
@@ -1703,12 +1874,32 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         private var workBmp: Bitmap? = null
         private var shownBmp: Bitmap? = null
         private var bmpShader: BitmapShader? = null
+        private var pixelsBuf: IntArray? = null
+        private var tmpBuf: IntArray? = null
         private var lastHash = 0
         private var lastCaptureMs = 0L
+        private var lastDrawW = -1
+        private var lastDrawH = -1
         private var pending = false
         private var capturing = false
+        private var detached = false
         private var observer: ViewTreeObserver? = null
         private val scrollListener = ViewTreeObserver.OnScrollChangedListener { requestCapture() }
+        private val captureDelayed = Runnable {
+            pending = false
+            lastCaptureMs = SystemClock.uptimeMillis()
+            capture()
+        }
+        private val attachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                detached = false
+                attachScrollObserver()
+                requestCapture()
+            }
+            override fun onViewDetachedFromWindow(v: View) {
+                detach()
+            }
+        }
 
         init {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1716,31 +1907,67 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             }
         }
 
-        fun attach() {
-            detach()
+        fun updateStyle(newRadiusPx: Float, newIsCircle: Boolean, newTintColor: Int, newDark: Boolean) {
+            val changed = radiusPx != newRadiusPx || isCircle != newIsCircle || tintColor != newTintColor || dark != newDark
+            radiusPx = newRadiusPx
+            isCircle = newIsCircle
+            tintColor = newTintColor
+            dark = newDark
+            tintPaint.color = newTintColor
+            if (changed) {
+                lastDrawW = -1
+                lastDrawH = -1
+                lastHash = 0
+                invalidateSelf()
+            }
+            requestCapture()
+        }
+
+        private fun attachScrollObserver() {
+            observer?.let { if (it.isAlive) it.removeOnScrollChangedListener(scrollListener) }
             observer = target.viewTreeObserver
             observer?.addOnScrollChangedListener(scrollListener)
-            target.postDelayed({ capture() }, 120L)
-            target.postDelayed({ capture() }, 500L)
+        }
+
+        fun attach() {
+            detached = false
+            target.removeOnAttachStateChangeListener(attachListener)
+            target.addOnAttachStateChangeListener(attachListener)
+            attachScrollObserver()
+            target.postDelayed({ if (!detached) capture() }, 120L)
+            target.postDelayed({ if (!detached) capture() }, 500L)
         }
 
         fun detach() {
+            detached = true
+            pending = false
+            target.removeCallbacks(captureDelayed)
             observer?.let { if (it.isAlive) it.removeOnScrollChangedListener(scrollListener) }
+            val curVto = target.viewTreeObserver
+            if (curVto != null && curVto.isAlive) {
+                curVto.removeOnScrollChangedListener(scrollListener)
+            }
             observer = null
         }
 
+        fun release() {
+            target.removeOnAttachStateChangeListener(attachListener)
+            workBmp = null
+            shownBmp = null
+            bmpShader = null
+            pixelsBuf = null
+            tmpBuf = null
+        }
+
         fun requestCapture() {
+            if (detached) return
             val now = SystemClock.uptimeMillis()
             if (now - lastCaptureMs >= 45L) {
                 lastCaptureMs = now
                 capture()
             } else if (!pending) {
                 pending = true
-                target.postDelayed({
-                    pending = false
-                    lastCaptureMs = SystemClock.uptimeMillis()
-                    capture()
-                }, 45L)
+                target.postDelayed(captureDelayed, 45L)
             }
         }
 
@@ -1785,7 +2012,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         }
 
         private fun capture() {
-            if (capturing) return
+            if (capturing || detached) return
             try {
                 val w = target.width
                 val h = target.height
@@ -1812,7 +2039,8 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 val excludedAncestors = collectExcludedAncestors()
                 drawBackdropNode(canvas, backdropRoot, excludedAncestors)
 
-                val pixels = IntArray(sw * sh)
+                val needed = sw * sh
+                val pixels = pixelsBuf?.takeIf { it.size == needed } ?: IntArray(needed).also { pixelsBuf = it }
                 bmp.getPixels(pixels, 0, sw, 0, 0, sw, sh)
                 var hash = 1
                 var k = 0
@@ -1823,14 +2051,14 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 if (hash == lastHash && shownBmp != null) return
                 lastHash = hash
 
-                val tmp = IntArray(pixels.size)
+                val tmp = tmpBuf?.takeIf { it.size == needed } ?: IntArray(needed).also { tmpBuf = it }
                 repeat(2) {
                     boxPass(pixels, tmp, sw, sh, 2, true)
                     boxPass(tmp, pixels, sw, sh, 2, false)
                 }
-                val out = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
+                val out = shownBmp?.takeIf { it.width == sw && it.height == sh }
+                    ?: Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888).also { shownBmp = it }
                 out.setPixels(pixels, 0, sw, 0, 0, sw, sh)
-                shownBmp = out
                 bmpShader = BitmapShader(out, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
                 invalidateSelf()
             } catch (_: Throwable) {
@@ -1879,10 +2107,29 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
 
         override fun draw(canvas: Canvas) {
             val b = bounds
-            if (b.width() <= 0 || b.height() <= 0) return
+            val bw = b.width()
+            val bh = b.height()
+            if (bw <= 0 || bh <= 0) return
             rect.set(b)
             val rad = if (isCircle) min(rect.width(), rect.height()) * 0.5f
             else min(radiusPx, min(rect.width(), rect.height()) * 0.5f)
+
+            if (bw != lastDrawW || bh != lastDrawH) {
+                lastDrawW = bw
+                lastDrawH = bh
+                sheenPaint.shader = LinearGradient(
+                    0f, rect.top, 0f, rect.bottom,
+                    if (dark) 0x26FFFFFF else 0x52FFFFFF,
+                    0x00FFFFFF,
+                    Shader.TileMode.CLAMP
+                )
+                edgePaint.shader = LinearGradient(
+                    0f, rect.top, 0f, rect.bottom,
+                    if (dark) 0x64FFFFFF else 0xB2FFFFFF.toInt(),
+                    if (dark) 0x1EFFFFFF else 0x32FFFFFF,
+                    Shader.TileMode.CLAMP
+                )
+            }
 
             val bs = bmpShader
             val bmp = shownBmp
@@ -1899,24 +2146,11 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             }
 
             canvas.drawRoundRect(rect, rad, rad, tintPaint)
-
-            sheenPaint.shader = LinearGradient(
-                0f, rect.top, 0f, rect.bottom,
-                if (dark) 0x26FFFFFF else 0x52FFFFFF,
-                0x00FFFFFF,
-                Shader.TileMode.CLAMP
-            )
             canvas.drawRoundRect(rect, rad, rad, sheenPaint)
 
-            edgePaint.shader = LinearGradient(
-                0f, rect.top, 0f, rect.bottom,
-                if (dark) 0x64FFFFFF else 0xB2FFFFFF.toInt(),
-                if (dark) 0x1EFFFFFF else 0x32FFFFFF,
-                Shader.TileMode.CLAMP
-            )
             val inset = edgePaint.strokeWidth * 0.5f
-            val er = RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
-            canvas.drawRoundRect(er, rad, rad, edgePaint)
+            edgeRect.set(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
+            canvas.drawRoundRect(edgeRect, rad, rad, edgePaint)
         }
 
         override fun setAlpha(alpha: Int) {
