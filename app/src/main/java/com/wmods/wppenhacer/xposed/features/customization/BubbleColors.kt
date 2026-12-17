@@ -1,10 +1,13 @@
 package com.wmods.wppenhacer.xposed.features.customization
 
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -20,6 +23,7 @@ import com.wmods.wppenhacer.xposed.core.devkit.Unobfuscator.loadBallonDateDrawab
 import com.wmods.wppenhacer.xposed.core.devkit.Unobfuscator.loadBubbleDrawableMethod
 import com.wmods.wppenhacer.xposed.utils.DesignUtils
 import com.wmods.wppenhacer.xposed.utils.Utils
+import java.util.WeakHashMap
 import kotlin.math.min
 
 class BubbleColors(loader: ClassLoader, preferences: SharedPreferences) :
@@ -135,6 +139,15 @@ class BubbleColors(loader: ClassLoader, preferences: SharedPreferences) :
 
     override fun getPluginName(): String = "Bubble Colors"
 
+    private data class BubbleMetrics(
+        val topInset: Float,
+        val bottomInset: Float,
+        val bodyLeftInset: Float,
+        val bodyRightInset: Float,
+        val tailOut: Float,
+        val hasTail: Boolean,
+    )
+
     private class IosBottomTailBubbleDrawable(
         private val wrapped: Drawable,
         private val isOutgoing: Boolean,
@@ -142,15 +155,190 @@ class BubbleColors(loader: ClassLoader, preferences: SharedPreferences) :
         private val isBorderOnly: Boolean,
     ) : Drawable() {
 
+        companion object {
+            // [0] = incoming, [1] = outgoing (aynalama cakismasini onler)
+            private val metricsCache = WeakHashMap<Drawable.ConstantState, Array<BubbleMetrics?>>()
+
+            private fun measureMetrics(wrapped: Drawable, isOutgoing: Boolean, density: Float): BubbleMetrics {
+                val cs = wrapped.constantState
+                val dirIdx = if (isOutgoing) 1 else 0
+                if (cs != null) {
+                    synchronized(metricsCache) {
+                        metricsCache[cs]?.get(dirIdx)?.let { return it }
+                    }
+                }
+
+                val measured = runCatching {
+                    val refW = (76f * density).toInt().coerceAtLeast(120)
+                    val refH = (46f * density).toInt().coerceAtLeast(72)
+                    val bmp = Bitmap.createBitmap(refW, refH, Bitmap.Config.ARGB_8888)
+                    try {
+                        val probe = cs?.newDrawable()?.mutate()
+                        if (probe != null) {
+                            probe.colorFilter = null
+                            probe.alpha = 255
+                            probe.setBounds(0, 0, refW, refH)
+                            probe.draw(Canvas(bmp))
+                        } else {
+                            val prevBounds = Rect(wrapped.bounds)
+                            val prevCf = wrapped.colorFilter
+                            try {
+                                wrapped.colorFilter = null
+                                wrapped.setBounds(0, 0, refW, refH)
+                                wrapped.draw(Canvas(bmp))
+                            } finally {
+                                wrapped.colorFilter = prevCf
+                                wrapped.bounds = prevBounds
+                            }
+                        }
+
+                        val pixels = IntArray(refW * refH)
+                        bmp.getPixels(pixels, 0, refW, 0, 0, refW, refH)
+
+                        // Golge piksellerini ayiklamak icin > 110 alfa esigi
+                        fun isOpaque(x: Int, y: Int): Boolean =
+                            ((pixels[y * refW + x] ushr 24) and 0xFF) > 110
+
+                        val midXStart = refW * 30 / 100
+                        val midXEnd = refW * 70 / 100
+                        var minY = refH
+                        var maxY = -1
+                        for (y in 0 until refH) {
+                            for (x in midXStart..midXEnd step 2) {
+                                if (isOpaque(x, y)) {
+                                    if (y < minY) minY = y
+                                    if (y > maxY) maxY = y
+                                    break
+                                }
+                            }
+                        }
+
+                        val bodyYStart = refH * 45 / 100
+                        val bodyYEnd = refH * 78 / 100
+                        var bodyLeft = refW
+                        var bodyRight = -1
+                        for (y in bodyYStart..bodyYEnd) {
+                            for (x in 0 until refW) {
+                                if (isOpaque(x, y)) {
+                                    if (x < bodyLeft) bodyLeft = x
+                                    break
+                                }
+                            }
+                            for (x in refW - 1 downTo 0) {
+                                if (isOpaque(x, y)) {
+                                    if (x > bodyRight) bodyRight = x
+                                    break
+                                }
+                            }
+                        }
+
+                        val topInset = if (minY < refH) {
+                            minY.toFloat().coerceIn(3.5f * density, 9f * density)
+                        } else 4.5f * density
+                        val bottomInset = if (maxY >= 0) {
+                            (refH - 1 - maxY).toFloat().coerceIn(3.5f * density, 9f * density)
+                        } else 4.5f * density
+
+                        val rawLeft = if (bodyLeft < refW) bodyLeft.toFloat() else {
+                            if (isOutgoing) 4.5f * density else 10.5f * density
+                        }
+                        val rawRight = if (bodyRight >= 0) (refW - 1 - bodyRight).toFloat() else {
+                            if (isOutgoing) 10.5f * density else 4.5f * density
+                        }
+
+                        val bodyLeftInset = if (isOutgoing) {
+                            rawLeft.coerceIn(3f * density, 10f * density)
+                        } else {
+                            rawLeft.coerceIn(8f * density, 16f * density)
+                        }
+                        val bodyRightInset = if (isOutgoing) {
+                            rawRight.coerceIn(8f * density, 16f * density)
+                        } else {
+                            rawRight.coerceIn(3f * density, 10f * density)
+                        }
+
+                        val tailZoneStart = topInset.toInt().coerceIn(0, refH - 1)
+                        val tailZoneEnd = (tailZoneStart + (11f * density).toInt()).coerceAtMost(refH - 1)
+                        var hasTail = false
+                        var tailOut = 6.5f * density
+                        if (!isOutgoing && bodyLeft < refW) {
+                            var topMinX = refW
+                            for (y in tailZoneStart..tailZoneEnd) {
+                                for (x in 0 until bodyLeft) {
+                                    if (isOpaque(x, y)) {
+                                        if (x < topMinX) topMinX = x
+                                        break
+                                    }
+                                }
+                            }
+                            val diff = bodyLeft - topMinX
+                            if (topMinX < refW && diff >= 2.2f * density) {
+                                hasTail = true
+                                tailOut = diff.toFloat().coerceIn(5f * density, 8.5f * density)
+                            }
+                        } else if (isOutgoing && bodyRight >= 0) {
+                            var topMaxX = -1
+                            for (y in tailZoneStart..tailZoneEnd) {
+                                for (x in refW - 1 downTo bodyRight + 1) {
+                                    if (isOpaque(x, y)) {
+                                        if (x > topMaxX) topMaxX = x
+                                        break
+                                    }
+                                }
+                            }
+                            val diff = topMaxX - bodyRight
+                            if (topMaxX >= 0 && diff >= 2.2f * density) {
+                                hasTail = true
+                                tailOut = diff.toFloat().coerceIn(5f * density, 8.5f * density)
+                            }
+                        }
+
+                        BubbleMetrics(
+                            topInset = topInset,
+                            bottomInset = bottomInset,
+                            bodyLeftInset = bodyLeftInset,
+                            bodyRightInset = bodyRightInset,
+                            tailOut = tailOut,
+                            hasTail = hasTail,
+                        )
+                    } finally {
+                        bmp.recycle()
+                    }
+                }.getOrElse {
+                    BubbleMetrics(
+                        topInset = 4.5f * density,
+                        bottomInset = 4.5f * density,
+                        bodyLeftInset = if (isOutgoing) 4.5f * density else 10.5f * density,
+                        bodyRightInset = if (isOutgoing) 10.5f * density else 4.5f * density,
+                        tailOut = 6.5f * density,
+                        hasTail = false,
+                    )
+                }
+
+                if (cs != null) {
+                    synchronized(metricsCache) {
+                        val arr = metricsCache.getOrPut(cs) { arrayOfNulls(2) }
+                        arr[dirIdx] = measured
+                    }
+                }
+                return measured
+            }
+        }
+
         private val density = Resources.getSystem().displayMetrics.density
+        private val metrics = measureMetrics(wrapped, isOutgoing, density)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = if (isBorderOnly) Paint.Style.STROKE else Paint.Style.FILL
-            if (isBorderOnly) strokeWidth = 0.9f * density
+            if (isBorderOnly) {
+                strokeWidth = 0.9f * density
+                strokeJoin = Paint.Join.ROUND
+            }
         }
         private val path = Path()
         private val bodyRect = RectF()
-        private val tmpPad = Rect()
+        private val arcRect = RectF()
         private var activeColorFilter: ColorFilter? = wrapped.colorFilter
+        private var tintColorOverride: Int? = null
         private var currentAlpha: Int = 255
         private var lastW = -1
         private var lastH = -1
@@ -161,64 +349,72 @@ class BubbleColors(loader: ClassLoader, preferences: SharedPreferences) :
             path.reset()
             if (w <= 0 || h <= 0) return
 
-            tmpPad.setEmpty()
-            wrapped.getPadding(tmpPad)
-            val asym = if (isOutgoing) (tmpPad.right - tmpPad.left).toFloat() else (tmpPad.left - tmpPad.right).toFloat()
-            val tailW = if (asym >= 2f * density) {
-                asym.coerceIn(5.5f * density, 9.5f * density)
-            } else {
-                6.5f * density
-            }
-            val sideInset = 1.5f * density
-            val vInset = 1f * density
-
-            val left = if (isOutgoing) sideInset else tailW
-            val right = if (isOutgoing) w - tailW else w - sideInset
-            val top = vInset
-            val bottom = h - vInset
+            val left = metrics.bodyLeftInset.coerceAtMost(w * 0.35f)
+            val right = (w - metrics.bodyRightInset).coerceAtLeast(left + 4f * density)
+            val top = metrics.topInset.coerceAtMost(h * 0.25f)
+            val bottom = (h - metrics.bottomInset).coerceAtLeast(top + 4f * density)
             val bodyW = (right - left).coerceAtLeast(2f * density)
             val bodyH = (bottom - top).coerceAtLeast(2f * density)
-            val r = min(16.5f * density, min(bodyW, bodyH) * 0.48f)
+            val r = min(15.5f * density, min(bodyW, bodyH) * 0.46f)
 
             bodyRect.set(left, top, right, bottom)
-            path.addRoundRect(bodyRect, r, r, Path.Direction.CW)
-
-            // iOS alt kose kuyrugu
-            val tailH = min(13f * density, bodyH * 0.46f)
-            val tipOut = (tailW * 0.88f).coerceAtLeast(4.5f * density)
-            val tailPath = Path()
-            if (isOutgoing) {
-                val baseX = right - r * 0.55f
-                tailPath.moveTo(right, bottom - tailH)
-                tailPath.cubicTo(
-                    right, bottom - tailH * 0.34f,
-                    right + tipOut * 0.35f, bottom - tailH * 0.08f,
-                    right + tipOut, bottom
-                )
-                tailPath.cubicTo(
-                    right + tipOut * 0.25f, bottom + 0.4f * density,
-                    right - tipOut * 0.35f, bottom - 0.6f * density,
-                    baseX, bottom - 0.8f * density
-                )
-                tailPath.lineTo(baseX, bottom - tailH)
-                tailPath.close()
-            } else {
-                val baseX = left + r * 0.55f
-                tailPath.moveTo(left, bottom - tailH)
-                tailPath.cubicTo(
-                    left, bottom - tailH * 0.34f,
-                    left - tipOut * 0.35f, bottom - tailH * 0.08f,
-                    left - tipOut, bottom
-                )
-                tailPath.cubicTo(
-                    left - tipOut * 0.25f, bottom + 0.4f * density,
-                    left + tipOut * 0.35f, bottom - 0.6f * density,
-                    baseX, bottom - 0.8f * density
-                )
-                tailPath.lineTo(baseX, bottom - tailH)
-                tailPath.close()
+            if (!metrics.hasTail) {
+                path.addRoundRect(bodyRect, r, r, Path.Direction.CW)
+                return
             }
-            path.op(tailPath, Path.Op.UNION)
+
+            // Tek parca surekli CW yol (Path.Op.UNION olmadan puruzsuz dolgu ve kenarlik)
+            val tailH = min(12.5f * density, (bodyH - r).coerceAtLeast(2f * density))
+            val d2 = r * 2f
+            if (isOutgoing) {
+                val tipX = (right + metrics.tailOut).coerceAtMost(w - 1.5f * density)
+                val outSpan = (tipX - right).coerceAtLeast(3.5f * density)
+                val baseX = (right - r * 0.58f).coerceAtLeast(left + r)
+
+                path.moveTo(left + r, top)
+                arcRect.set(right - d2, top, right, top + d2)
+                path.arcTo(arcRect, 270f, 90f, false)
+                path.lineTo(right, bottom - tailH)
+                path.cubicTo(
+                    right, bottom - tailH * 0.30f,
+                    right + outSpan * 0.35f, bottom - tailH * 0.06f,
+                    right + outSpan, bottom
+                )
+                path.cubicTo(
+                    right + outSpan * 0.24f, bottom + 0.25f * density,
+                    right - outSpan * 0.25f, bottom - 0.15f * density,
+                    baseX, bottom
+                )
+                arcRect.set(left, bottom - d2, left + d2, bottom)
+                path.arcTo(arcRect, 90f, 90f, false)
+                arcRect.set(left, top, left + d2, top + d2)
+                path.arcTo(arcRect, 180f, 90f, false)
+                path.close()
+            } else {
+                val tipX = (left - metrics.tailOut).coerceAtLeast(1.5f * density)
+                val outSpan = (left - tipX).coerceAtLeast(3.5f * density)
+                val baseX = (left + r * 0.58f).coerceAtMost(right - r)
+
+                path.moveTo(left + r, top)
+                arcRect.set(right - d2, top, right, top + d2)
+                path.arcTo(arcRect, 270f, 90f, false)
+                arcRect.set(right - d2, bottom - d2, right, bottom)
+                path.arcTo(arcRect, 0f, 90f, false)
+                path.lineTo(baseX, bottom)
+                path.cubicTo(
+                    left + outSpan * 0.25f, bottom - 0.15f * density,
+                    left - outSpan * 0.24f, bottom + 0.25f * density,
+                    left - outSpan, bottom
+                )
+                path.cubicTo(
+                    left - outSpan * 0.35f, bottom - tailH * 0.06f,
+                    left, bottom - tailH * 0.30f,
+                    left, bottom - tailH
+                )
+                arcRect.set(left, top, left + d2, top + d2)
+                path.arcTo(arcRect, 180f, 90f, false)
+                path.close()
+            }
         }
 
         override fun draw(canvas: Canvas) {
@@ -230,17 +426,38 @@ class BubbleColors(loader: ClassLoader, preferences: SharedPreferences) :
                 rebuildPath(w, h)
             }
             val cf = activeColorFilter ?: wrapped.colorFilter
-            paint.colorFilter = if (isBorderOnly) null else cf
+            val tint = tintColorOverride
+            paint.colorFilter = cf
             paint.color = when {
-                isBorderOnly -> defaultFillColor
                 cf != null -> Color.WHITE
+                tint != null -> tint
                 else -> defaultFillColor
             }
-            paint.alpha = if (isBorderOnly) ((Color.alpha(defaultFillColor) * currentAlpha) / 255) else currentAlpha
+            paint.alpha = if (isBorderOnly && cf == null && tint == null) {
+                ((Color.alpha(defaultFillColor) * currentAlpha) / 255)
+            } else {
+                currentAlpha
+            }
             canvas.save()
             canvas.translate(b.left.toFloat(), b.top.toFloat())
             canvas.drawPath(path, paint)
             canvas.restore()
+        }
+
+        override fun getOutline(outline: Outline) {
+            val b = bounds
+            if (b.width() <= 0 || b.height() <= 0) return
+            if (b.width() != lastW || b.height() != lastH) {
+                rebuildPath(b.width(), b.height())
+            }
+            val r = min(15.5f * density, min(bodyRect.width(), bodyRect.height()) * 0.46f)
+            outline.setRoundRect(
+                (b.left + bodyRect.left).toInt(),
+                (b.top + bodyRect.top).toInt(),
+                (b.left + bodyRect.right).toInt(),
+                (b.top + bodyRect.bottom).toInt(),
+                r
+            )
         }
 
         override fun getPadding(padding: Rect): Boolean = wrapped.getPadding(padding)
@@ -265,6 +482,16 @@ class BubbleColors(loader: ClassLoader, preferences: SharedPreferences) :
 
         override fun setColorFilter(colorFilter: ColorFilter?) {
             activeColorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        override fun setTint(tintColor: Int) {
+            tintColorOverride = tintColor
+            invalidateSelf()
+        }
+
+        override fun setTintList(tint: ColorStateList?) {
+            tintColorOverride = tint?.getColorForState(state, tint.defaultColor)
             invalidateSelf()
         }
 

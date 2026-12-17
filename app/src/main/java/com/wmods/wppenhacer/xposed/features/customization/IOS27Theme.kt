@@ -1460,10 +1460,7 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             .start()
     }
 
-    @Volatile private var sfRegularItalic: Typeface? = null
-    @Volatile private var sfMediumItalic: Typeface? = null
-    @Volatile private var sfSemiboldItalic: Typeface? = null
-    @Volatile private var sfBoldItalic: Typeface? = null
+    private val inSfCreate = java.lang.ThreadLocal<Boolean>()
 
     private fun ensureSfProFonts() {
         if (fontsLoaded) return
@@ -1475,10 +1472,6 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 sfMedium = runCatching { Typeface.createFromAsset(assets, "fonts/sf_pro_medium.otf") }.getOrNull()
                 sfSemibold = runCatching { Typeface.createFromAsset(assets, "fonts/sf_pro_semibold.otf") }.getOrNull()
                 sfBold = runCatching { Typeface.createFromAsset(assets, "fonts/sf_pro_bold.otf") }.getOrNull()
-                sfRegularItalic = sfRegular?.let { runCatching { Typeface.create(it, Typeface.ITALIC) }.getOrNull() }
-                sfMediumItalic = sfMedium?.let { runCatching { Typeface.create(it, Typeface.ITALIC) }.getOrNull() }
-                sfSemiboldItalic = sfSemibold?.let { runCatching { Typeface.create(it, Typeface.ITALIC) }.getOrNull() }
-                sfBoldItalic = sfBold?.let { runCatching { Typeface.create(it, Typeface.ITALIC) }.getOrNull() }
             }
             fontsLoaded = true
         }
@@ -1486,35 +1479,38 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
 
     private fun isAlreadySfPro(tf: Typeface?): Boolean {
         if (tf == null) return false
-        return tf === sfRegular || tf === sfMedium || tf === sfSemibold || tf === sfBold ||
-            tf === sfRegularItalic || tf === sfMediumItalic || tf === sfSemiboldItalic || tf === sfBoldItalic
+        return tf === sfRegular || tf === sfMedium || tf === sfSemibold || tf === sfBold
+    }
+
+    private fun resolveSfByWeight(weight: Int): Typeface? {
+        ensureSfProFonts()
+        val reg = sfRegular ?: return null
+        return when {
+            weight >= 700 -> sfBold ?: sfSemibold ?: reg
+            weight >= 600 -> sfSemibold ?: sfBold ?: reg
+            weight >= 500 -> sfMedium ?: sfSemibold ?: reg
+            else -> reg
+        }
     }
 
     private fun resolveSfForTypeface(orig: Typeface?, styleInt: Int = 0): Typeface? {
         ensureSfProFonts()
         val reg = sfRegular ?: return null
         if (orig === Typeface.MONOSPACE) return null
-        val wantItalic = (styleInt and Typeface.ITALIC) != 0 || (orig?.isItalic == true)
+
         val wantBoldFlag = (styleInt and Typeface.BOLD) != 0
-
-        if (isAlreadySfPro(orig)) {
-            if (!wantBoldFlag && !wantItalic) return null
-            if (orig?.isItalic == wantItalic && (!wantBoldFlag || orig === sfBold || orig === sfBoldItalic)) return null
-        }
-
         val weight = when {
             wantBoldFlag -> 700
+            orig === sfBold -> 700
+            orig === sfSemibold -> 600
+            orig === sfMedium -> 500
+            orig === sfRegular -> 400
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && orig != null -> orig.weight
             orig?.isBold == true -> 700
             else -> 400
         }
 
-        val chosen = when {
-            weight >= 700 -> if (wantItalic) (sfBoldItalic ?: sfBold ?: sfSemibold ?: reg) else (sfBold ?: sfSemibold ?: reg)
-            weight >= 600 -> if (wantItalic) (sfSemiboldItalic ?: sfSemibold ?: sfBold ?: reg) else (sfSemibold ?: sfBold ?: reg)
-            weight >= 500 -> if (wantItalic) (sfMediumItalic ?: sfMedium ?: sfSemibold ?: reg) else (sfMedium ?: sfSemibold ?: reg)
-            else -> if (wantItalic) (sfRegularItalic ?: reg) else reg
-        }
+        val chosen = resolveSfByWeight(weight) ?: reg
         return if (chosen === orig) null else chosen
     }
 
@@ -1534,10 +1530,13 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                     if (isPrivateUseIconText(tv)) return@before
                     val orig = args[0] as? Typeface
                     val styleInt = if (args.size >= 2) (args[1] as? Int) ?: 0 else 0
-                    val sf = resolveSfForTypeface(orig, styleInt) ?: return@before
-                    args[0] = sf
-                    if (args.size >= 2) {
-                        args[1] = Typeface.NORMAL
+                    val sf = resolveSfForTypeface(orig, styleInt)
+                    if (sf != null) {
+                        args[0] = sf
+                    }
+                    if (args.size >= 2 && (sf != null || isAlreadySfPro(orig))) {
+                        // ITALIC bayragini koru ki TextView/StyleSpan SF Pro uzerine egiklik (-0.25f) uygulasin
+                        args[1] = styleInt and Typeface.ITALIC
                     }
                 }
             }
@@ -1552,6 +1551,59 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                     val cur = tv.typeface
                     val sf = resolveSfForTypeface(cur, cur?.style ?: 0) ?: return@after
                     tv.typeface = sf
+                }
+            }
+        }
+        // StyleSpan (*kalin* / _italik_) cagrilari Roboto'ya dusmesin diye Typeface.create yakala
+        runCatching {
+            Typeface::class.java.resolve().method {
+                name = "create"
+            }.hookAll {
+                before {
+                    if (inSfCreate.get() == true) return@before
+                    if (args.size == 2 && args[0] is Typeface && args[1] is Int) {
+                        val base = args[0] as Typeface
+                        if (base === Typeface.MONOSPACE) return@before
+                        if (isAlreadySfPro(base) ||
+                            base === Typeface.DEFAULT ||
+                            base === Typeface.DEFAULT_BOLD ||
+                            base === Typeface.SANS_SERIF
+                        ) {
+                            val styleInt = args[1] as Int
+                            val weight = when {
+                                (styleInt and Typeface.BOLD) != 0 -> 700
+                                base === sfBold -> 700
+                                base === sfSemibold -> 600
+                                base === sfMedium -> 500
+                                base === sfRegular -> 400
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> base.weight
+                                base.isBold -> 700
+                                else -> 400
+                            }
+                            inSfCreate.set(true)
+                            try {
+                                resolveSfByWeight(weight)?.let { result = it }
+                            } finally {
+                                inSfCreate.set(false)
+                            }
+                        }
+                    } else if (args.size == 3 && args[0] is Typeface && args[1] is Int && args[2] is Boolean) {
+                        val base = args[0] as Typeface
+                        if (base === Typeface.MONOSPACE) return@before
+                        if (isAlreadySfPro(base) ||
+                            base === Typeface.DEFAULT ||
+                            base === Typeface.DEFAULT_BOLD ||
+                            base === Typeface.SANS_SERIF
+                        ) {
+                            val weight = args[1] as Int
+                            inSfCreate.set(true)
+                            try {
+                                resolveSfByWeight(weight)?.let { result = it }
+                            } finally {
+                                inSfCreate.set(false)
+                            }
+                        }
+                    }
                 }
             }
         }
