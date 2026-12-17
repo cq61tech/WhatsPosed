@@ -1460,6 +1460,11 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             .start()
     }
 
+    @Volatile private var sfRegularItalic: Typeface? = null
+    @Volatile private var sfMediumItalic: Typeface? = null
+    @Volatile private var sfSemiboldItalic: Typeface? = null
+    @Volatile private var sfBoldItalic: Typeface? = null
+
     private fun ensureSfProFonts() {
         if (fontsLoaded) return
         synchronized(this) {
@@ -1470,45 +1475,83 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
                 sfMedium = runCatching { Typeface.createFromAsset(assets, "fonts/sf_pro_medium.otf") }.getOrNull()
                 sfSemibold = runCatching { Typeface.createFromAsset(assets, "fonts/sf_pro_semibold.otf") }.getOrNull()
                 sfBold = runCatching { Typeface.createFromAsset(assets, "fonts/sf_pro_bold.otf") }.getOrNull()
+                sfRegularItalic = sfRegular?.let { runCatching { Typeface.create(it, Typeface.ITALIC) }.getOrNull() }
+                sfMediumItalic = sfMedium?.let { runCatching { Typeface.create(it, Typeface.ITALIC) }.getOrNull() }
+                sfSemiboldItalic = sfSemibold?.let { runCatching { Typeface.create(it, Typeface.ITALIC) }.getOrNull() }
+                sfBoldItalic = sfBold?.let { runCatching { Typeface.create(it, Typeface.ITALIC) }.getOrNull() }
             }
             fontsLoaded = true
         }
     }
 
-    private fun resolveSfForTypeface(orig: Typeface?): Typeface? {
+    private fun isAlreadySfPro(tf: Typeface?): Boolean {
+        if (tf == null) return false
+        return tf === sfRegular || tf === sfMedium || tf === sfSemibold || tf === sfBold ||
+            tf === sfRegularItalic || tf === sfMediumItalic || tf === sfSemiboldItalic || tf === sfBoldItalic
+    }
+
+    private fun resolveSfForTypeface(orig: Typeface?, styleInt: Int = 0): Typeface? {
         ensureSfProFonts()
         val reg = sfRegular ?: return null
-        if (orig === sfRegular || orig === sfMedium || orig === sfSemibold || orig === sfBold) return null
         if (orig === Typeface.MONOSPACE) return null
+        val wantItalic = (styleInt and Typeface.ITALIC) != 0 || (orig?.isItalic == true)
+        val wantBoldFlag = (styleInt and Typeface.BOLD) != 0
 
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val w = orig?.weight ?: 400
-            when {
-                w >= 700 -> sfBold ?: sfSemibold ?: reg
-                w >= 600 -> sfSemibold ?: sfBold ?: reg
-                w >= 500 -> sfMedium ?: sfSemibold ?: reg
-                else -> reg
-            }
-        } else {
-            if (orig?.isBold == true) (sfBold ?: reg) else reg
+        if (isAlreadySfPro(orig)) {
+            if (!wantBoldFlag && !wantItalic) return null
+            if (orig?.isItalic == wantItalic && (!wantBoldFlag || orig === sfBold || orig === sfBoldItalic)) return null
         }
+
+        val weight = when {
+            wantBoldFlag -> 700
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && orig != null -> orig.weight
+            orig?.isBold == true -> 700
+            else -> 400
+        }
+
+        val chosen = when {
+            weight >= 700 -> if (wantItalic) (sfBoldItalic ?: sfBold ?: sfSemibold ?: reg) else (sfBold ?: sfSemibold ?: reg)
+            weight >= 600 -> if (wantItalic) (sfSemiboldItalic ?: sfSemibold ?: sfBold ?: reg) else (sfSemibold ?: sfBold ?: reg)
+            weight >= 500 -> if (wantItalic) (sfMediumItalic ?: sfMedium ?: sfSemibold ?: reg) else (sfMedium ?: sfSemibold ?: reg)
+            else -> if (wantItalic) (sfRegularItalic ?: reg) else reg
+        }
+        return if (chosen === orig) null else chosen
+    }
+
+    private fun isPrivateUseIconText(tv: TextView): Boolean {
+        val txt = tv.text
+        return !txt.isNullOrEmpty() && txt.length <= 2 && txt[0].code in 0xE000..0xF8FF
     }
 
     private fun hookGlobalSfProTypeface() {
         runCatching {
-            TextView::class.java.resolve().firstMethod {
+            TextView::class.java.resolve().method {
                 name = "setTypeface"
-                parameters(Typeface::class.java)
-            }.hook {
+            }.hookAll {
                 before {
+                    if (args.isEmpty()) return@before
                     val tv = instance as? TextView ?: return@before
+                    if (isPrivateUseIconText(tv)) return@before
                     val orig = args[0] as? Typeface
-                    val txt = tv.text
-                    if (!txt.isNullOrEmpty() && txt.length <= 2 && txt[0].code in 0xE000..0xF8FF) {
-                        return@before
-                    }
-                    val sf = resolveSfForTypeface(orig) ?: return@before
+                    val styleInt = if (args.size >= 2) (args[1] as? Int) ?: 0 else 0
+                    val sf = resolveSfForTypeface(orig, styleInt) ?: return@before
                     args[0] = sf
+                    if (args.size >= 2) {
+                        args[1] = Typeface.NORMAL
+                    }
+                }
+            }
+        }
+        runCatching {
+            TextView::class.java.resolve().method {
+                name = "setTextAppearance"
+            }.hookAll {
+                after {
+                    val tv = instance as? TextView ?: return@after
+                    if (isPrivateUseIconText(tv)) return@after
+                    val cur = tv.typeface
+                    val sf = resolveSfForTypeface(cur, cur?.style ?: 0) ?: return@after
+                    tv.typeface = sf
                 }
             }
         }

@@ -319,8 +319,14 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             )
         }
 
-        // --- TOP BAR: sleeker 41dp floating pills with wide contact name room ---
-        val sleekTopH = dp(activity, 44f)
+        val isIos27 = ThemeCoordinator.isIos27(xprefs)
+        val iosCompactComposer = isIos27 && xprefs.getBoolean("ios27_compact_composer", true)
+        val iosThinIcons = isIos27 && xprefs.getBoolean("ios27_ios_icons", true)
+        val iconColor = if (dark) Color.WHITE else 0xFF1C1C1E.toInt()
+        val iosAccentBlue = if (dark) 0xFF0A84FF.toInt() else 0xFF007AFF.toInt()
+
+        // --- TOP BAR: sleek floating pills with wide contact name room ---
+        val sleekTopH = dp(activity, 43f)
         toolbar?.let { tb ->
             tb.setBackgroundColor(Color.TRANSPARENT)
             tb.elevation = 0f
@@ -344,8 +350,8 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             findByName(activity, "whatsapp_toolbar_home")?.let { navHome ->
                 val lp = navHome.layoutParams
                 if (lp != null) {
-                    lp.width = dp(activity, 28f)
-                    lp.height = dp(activity, 28f)
+                    lp.width = dp(activity, 24f)
+                    lp.height = dp(activity, 24f)
                     if (lp is ViewGroup.MarginLayoutParams) {
                         lp.marginStart = 0
                         lp.marginEnd = dp(activity, 2f)
@@ -353,6 +359,17 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     navHome.layoutParams = lp
                 }
                 navHome.setPadding(dp(activity, 2f), dp(activity, 2f), dp(activity, 2f), dp(activity, 2f))
+                if (iosThinIcons && navHome is ImageView && navHome.tag != "wp_ios_chevron") {
+                    navHome.tag = "wp_ios_chevron"
+                    navHome.imageTintList = null
+                    navHome.setImageDrawable(
+                        IosThinIconDrawable(
+                            IosThinIconKind.BACK_CHEVRON,
+                            iosAccentBlue,
+                            activity.resources.displayMetrics.density
+                        )
+                    )
+                }
             }
             findByName(activity, "conversation_contact_photo")?.let { photo ->
                 val lp = photo.layoutParams
@@ -368,6 +385,17 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 }
             }
             if (backView != null && backView.visibility == View.VISIBLE) {
+                if (iosThinIcons && backView is ImageView && backView.tag != "wp_ios_chevron") {
+                    backView.tag = "wp_ios_chevron"
+                    backView.imageTintList = null
+                    backView.setImageDrawable(
+                        IosThinIconDrawable(
+                            IosThinIconKind.BACK_CHEVRON,
+                            iosAccentBlue,
+                            activity.resources.displayMetrics.density
+                        )
+                    )
+                }
                 setSleekIslandHeight(backView, sleekTopH)
                 styleIsland(
                     activity = activity,
@@ -378,18 +406,38 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     isCircle = backView.width in 1..(dp(activity, 46f)),
                     dark = dark,
                     radiusDp = 21f,
-                    padHDp = 5f,
+                    padHDp = 4f,
                     padVDp = 2f
                 )
             }
 
-            // 2) Elongated slim Contact Name island
+            // 2) Wide Contact Name island (expands cleanly into available toolbar space)
             val contactPill = findByName(activity, "conversation_contact")
                 ?: findByName(activity, "conversation_contact_name")?.parent as? View
             if (contactPill != null && contactPill !== tb) {
                 setSleekIslandHeight(contactPill, sleekTopH)
                 if (contactPill is LinearLayout) {
                     contactPill.gravity = Gravity.CENTER_VERTICAL
+                }
+                val contactParent = contactPill.parent as? View
+                val clp = contactPill.layoutParams
+                if (contactParent === tb && clp != null) {
+                    clp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                    contactPill.layoutParams = clp
+                } else if (contactParent is LinearLayout &&
+                    contactParent.orientation == LinearLayout.HORIZONTAL &&
+                    clp is LinearLayout.LayoutParams
+                ) {
+                    val pLp = contactParent.layoutParams
+                    if (pLp != null && (contactParent.parent === tb || pLp.width == ViewGroup.LayoutParams.MATCH_PARENT)) {
+                        if (contactParent.parent === tb && pLp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
+                            pLp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                            contactParent.layoutParams = pLp
+                        }
+                        clp.width = 0
+                        clp.weight = 1f
+                        contactPill.layoutParams = clp
+                    }
                 }
                 (findByName(activity, "conversation_contact_name") as? TextView)?.apply {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
@@ -420,16 +468,16 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     isCircle = false,
                     dark = dark,
                     radiusDp = 21f,
-                    padHDp = 11f,
+                    padHDp = 9f,
                     padVDp = 2f
                 )
-                setHorizontalMargins(contactPill, dp(activity, 4f), dp(activity, 4f))
-                if (contactPill.minimumWidth < dp(activity, 130f)) {
-                    contactPill.minimumWidth = dp(activity, 130f)
+                setHorizontalMargins(contactPill, dp(activity, 3f), dp(activity, 3f))
+                if (contactPill.minimumWidth < dp(activity, 136f)) {
+                    contactPill.minimumWidth = dp(activity, 136f)
                 }
             }
 
-            // 3) Compact slim Right Action Menu island
+            // 3) Clean Right Action Menu island (no left-edge icon clipping)
             val actionMenu = findActionMenuView(tb)
             if (actionMenu != null && actionMenu.childCount > 0) {
                 setSleekIslandHeight(actionMenu, sleekTopH)
@@ -438,25 +486,34 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     mlp.bottomMargin = 0
                     actionMenu.layoutParams = mlp
                 }
-                val tightPad = dp(activity, 3f)
-                val tightW = dp(activity, 33f)
+                val tightPad = dp(activity, 4f)
                 for (i in 0 until actionMenu.childCount) {
                     val item = actionMenu.getChildAt(i)
                     item.minimumWidth = 0
                     item.minimumHeight = 0
-                    item.scaleX = 0.88f
-                    item.scaleY = 0.88f
-                    val ilp = item.layoutParams
-                    if (ilp != null && ilp.width > tightW) {
-                        ilp.width = tightW
-                        item.layoutParams = ilp
-                    }
+                    item.scaleX = 0.92f
+                    item.scaleY = 0.92f
                     item.setPadding(
                         min(item.paddingLeft, tightPad),
                         0,
                         min(item.paddingRight, tightPad),
                         0
                     )
+                    if (iosThinIcons &&
+                        item is ImageView &&
+                        item.javaClass.simpleName.contains("Overflow", ignoreCase = true) &&
+                        item.tag != "wp_ios_more_dots"
+                    ) {
+                        item.tag = "wp_ios_more_dots"
+                        item.imageTintList = null
+                        item.setImageDrawable(
+                            IosThinIconDrawable(
+                                IosThinIconKind.MORE_HORIZONTAL,
+                                iconColor,
+                                activity.resources.displayMetrics.density
+                            )
+                        )
+                    }
                 }
                 styleIsland(
                     activity = activity,
@@ -467,7 +524,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     isCircle = false,
                     dark = dark,
                     radiusDp = 21f,
-                    padHDp = 4f,
+                    padHDp = 6f,
                     padVDp = 0f
                 )
             }
@@ -567,6 +624,62 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         if (inputCard != null) {
             bottomExcluded.add(inputCard)
             inputCard.backgroundTintList = null
+            if (iosCompactComposer) {
+                inputCard.minimumHeight = dp(activity, 38f)
+                entry?.apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                    setPadding(paddingLeft, dp(activity, 7f), paddingRight, dp(activity, 7f))
+                }
+            }
+            if (iosThinIcons && inputCard is ViewGroup) {
+                fun styleComposerIcons(node: View, depth: Int) {
+                    if (depth > 4) return
+                    val entryName = if (node.id != View.NO_ID && node.id > 0) {
+                        runCatching { node.resources.getResourceEntryName(node.id) }.getOrDefault("").lowercase()
+                    } else ""
+                    if (node is ImageView) {
+                        when {
+                            entryName == "input_attach_button" || entryName.contains("attach") -> {
+                                if (node.tag != "wp_ios_plus_icon") {
+                                    node.tag = "wp_ios_plus_icon"
+                                    node.imageTintList = null
+                                    node.setImageDrawable(
+                                        IosThinIconDrawable(
+                                            IosThinIconKind.PLUS,
+                                            if (dark) 0xFFE5E5EA.toInt() else 0xFF3A3A3C.toInt(),
+                                            activity.resources.displayMetrics.density
+                                        )
+                                    )
+                                }
+                            }
+                            entryName == "camera_btn" || (entryName.contains("camera") && !entryName.contains("video")) -> {
+                                if (node.tag != "wp_ios_cam_icon") {
+                                    node.tag = "wp_ios_cam_icon"
+                                    node.imageTintList = null
+                                    node.setImageDrawable(
+                                        IosThinIconDrawable(
+                                            IosThinIconKind.CAMERA,
+                                            if (dark) 0xFFE5E5EA.toInt() else 0xFF3A3A3C.toInt(),
+                                            activity.resources.displayMetrics.density
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (iosCompactComposer && node is ImageView && node.layoutParams != null) {
+                        val maxW = dp(activity, 34f)
+                        if (node.layoutParams.width > maxW) {
+                            node.layoutParams.width = maxW
+                            node.requestLayout()
+                        }
+                    }
+                    if (node is ViewGroup) {
+                        for (i in 0 until node.childCount) styleComposerIcons(node.getChildAt(i), depth + 1)
+                    }
+                }
+                styleComposerIcons(inputCard, 0)
+            }
             styleIsland(
                 activity = activity,
                 view = inputCard,
@@ -575,9 +688,9 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 holder = holder,
                 isCircle = false,
                 dark = dark,
-                radiusDp = 26f,
-                padHDp = 6f,
-                padVDp = 2f
+                radiusDp = if (iosCompactComposer) 21f else 26f,
+                padHDp = if (iosCompactComposer) 7f else 6f,
+                padVDp = if (iosCompactComposer) 0f else 2f
             )
         }
 
@@ -589,6 +702,22 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 if (btnName == "conversation_entry_action_button" && btn is ViewGroup) continue
                 bottomExcluded.add(btn)
                 btn.backgroundTintList = null
+                val isSendBtn = btnName == "send"
+                if (iosCompactComposer) {
+                    val compactSz = dp(activity, 40f)
+                    btn.layoutParams?.let { lp ->
+                        if (lp.width > compactSz || lp.height > compactSz) {
+                            lp.width = compactSz
+                            lp.height = compactSz
+                            btn.layoutParams = lp
+                        }
+                    }
+                    if (!isSendBtn && btn is ImageView) {
+                        btn.imageTintList = android.content.res.ColorStateList.valueOf(
+                            if (dark) Color.WHITE else 0xFF1C1C1E.toInt()
+                        )
+                    }
+                }
                 styleIsland(
                     activity = activity,
                     view = btn,
@@ -597,10 +726,10 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     holder = holder,
                     isCircle = true,
                     dark = dark,
-                    radiusDp = 24f,
+                    radiusDp = if (iosCompactComposer) 20f else 24f,
                     padHDp = 0f,
                     padVDp = 0f,
-                    preserveAccentTint = true
+                    preserveAccentTint = if (iosCompactComposer) isSendBtn else true
                 )
             }
         }
@@ -1911,6 +2040,103 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
 
         override fun setColorFilter(colorFilter: ColorFilter?) {
             basePaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private enum class IosThinIconKind {
+        BACK_CHEVRON,
+        PLUS,
+        CAMERA,
+        MORE_HORIZONTAL,
+    }
+
+    private class IosThinIconDrawable(
+        private val kind: IosThinIconKind,
+        private val color: Int,
+        private val density: Float,
+    ) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = this@IosThinIconDrawable.color
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 2.0f * density
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = this@IosThinIconDrawable.color
+            style = Paint.Style.FILL
+        }
+        private val path = android.graphics.Path()
+        private val rect = RectF()
+
+        override fun getIntrinsicWidth(): Int = (22f * density).toInt()
+        override fun getIntrinsicHeight(): Int = (22f * density).toInt()
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val cx = b.exactCenterX()
+            val cy = b.exactCenterY()
+            val s = min(b.width(), b.height()).toFloat().coerceAtLeast(16f * density)
+
+            when (kind) {
+                IosThinIconKind.BACK_CHEVRON -> {
+                    paint.strokeWidth = 2.25f * density
+                    val dx = s * 0.18f
+                    val dy = s * 0.32f
+                    path.reset()
+                    path.moveTo(cx + dx, cy - dy)
+                    path.lineTo(cx - dx, cy)
+                    path.lineTo(cx + dx, cy + dy)
+                    canvas.drawPath(path, paint)
+                }
+                IosThinIconKind.PLUS -> {
+                    paint.strokeWidth = 1.95f * density
+                    val arm = s * 0.34f
+                    canvas.drawLine(cx - arm, cy, cx + arm, cy, paint)
+                    canvas.drawLine(cx, cy - arm, cx, cy + arm, paint)
+                }
+                IosThinIconKind.CAMERA -> {
+                    paint.strokeWidth = 1.65f * density
+                    val bw = s * 0.68f
+                    val bh = s * 0.48f
+                    val top = cy - bh * 0.42f
+                    rect.set(cx - bw * 0.5f, top, cx + bw * 0.5f, top + bh)
+                    canvas.drawRoundRect(rect, 3.2f * density, 3.2f * density, paint)
+                    // Ust vizor cizgisi
+                    val bumpW = bw * 0.36f
+                    val bumpH = bh * 0.22f
+                    path.reset()
+                    path.moveTo(cx - bumpW * 0.5f, top)
+                    path.lineTo(cx - bumpW * 0.32f, top - bumpH)
+                    path.lineTo(cx + bumpW * 0.32f, top - bumpH)
+                    path.lineTo(cx + bumpW * 0.5f, top)
+                    canvas.drawPath(path, paint)
+                    // Lens dairesi
+                    canvas.drawCircle(cx, rect.centerY(), bh * 0.25f, paint)
+                }
+                IosThinIconKind.MORE_HORIZONTAL -> {
+                    val r = 1.65f * density
+                    val step = 5.4f * density
+                    canvas.drawCircle(cx - step, cy, r, fillPaint)
+                    canvas.drawCircle(cx, cy, r, fillPaint)
+                    canvas.drawCircle(cx + step, cy, r, fillPaint)
+                }
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+            fillPaint.alpha = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.colorFilter = colorFilter
+            fillPaint.colorFilter = colorFilter
+            invalidateSelf()
         }
 
         @Deprecated("Deprecated in Java")

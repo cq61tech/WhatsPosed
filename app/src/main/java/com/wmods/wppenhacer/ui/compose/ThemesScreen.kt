@@ -85,6 +85,9 @@ class ThemesPrefs(ctx: Context) {
     val ios27Bubbles = BoolState(sp, "ios27_bubbles", true)
     val ios27Typography = BoolState(sp, "ios27_typography", true)
     val ios27ContactCards = BoolState(sp, "ios27_contact_cards", true)
+    val ios27CompactComposer = BoolState(sp, "ios27_compact_composer", true)
+    val ios27BottomTailBubbles = BoolState(sp, "ios27_bottom_tail_bubbles", true)
+    val ios27IosIcons = BoolState(sp, "ios27_ios_icons", true)
 
     val miuixWallpaperEnabled = BoolState(sp, "miuix_wallpaper_enabled", true)
     val miuixWallpaperId = TextState(sp, "miuix_wallpaper_id", "wp1")
@@ -677,6 +680,16 @@ private fun Ios27OptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Unit)
                 onChange = { prefs.ios27GlassChat.value = it }
             )
             ThemeToggleRow(
+                title = stringResource(R.string.ios27_opt_compact_composer),
+                checked = prefs.ios27CompactComposer.value,
+                onChange = { prefs.ios27CompactComposer.value = it }
+            )
+            ThemeToggleRow(
+                title = stringResource(R.string.ios27_opt_ios_icons),
+                checked = prefs.ios27IosIcons.value,
+                onChange = { prefs.ios27IosIcons.value = it }
+            )
+            ThemeToggleRow(
                 title = stringResource(R.string.ios27_opt_glass_overlays),
                 checked = prefs.ios27GlassOverlays.value,
                 onChange = { prefs.ios27GlassOverlays.value = it }
@@ -690,6 +703,11 @@ private fun Ios27OptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Unit)
                 title = stringResource(R.string.ios27_opt_bubbles),
                 checked = prefs.ios27Bubbles.value,
                 onChange = { prefs.ios27Bubbles.value = it }
+            )
+            ThemeToggleRow(
+                title = stringResource(R.string.ios27_opt_bottom_tail_bubbles),
+                checked = prefs.ios27BottomTailBubbles.value,
+                onChange = { prefs.ios27BottomTailBubbles.value = it }
             )
             ThemeToggleRow(
                 title = stringResource(R.string.ios27_opt_typography),

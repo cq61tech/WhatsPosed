@@ -945,4 +945,7 @@
     <string name="wpfb_dock_search">Floating search pill above dock</string>
     <string name="wpfb_dock_search_sum">Show a compact centered Liquid Glass search pill above the bottom bar on Home</string>
     <string name="ios27_opt_hide_extra_icons">Hide extra top-bar icons (Grid / QR) into (...) menu</string>
+    <string name="ios27_opt_compact_composer">iOS compact composer bar</string>
+    <string name="ios27_opt_bottom_tail_bubbles">iOS bottom-tail message bubbles</string>
+    <string name="ios27_opt_ios_icons">iOS thin icons (SF style)</string>
 </resources>

@@ -96,6 +96,24 @@ object FeatureCatalog {
             "bubble", "balon", "baloncuk", "renk", "color", "ios27"
         )
         add(
+            catalog, context, "ios27_compact_composer", R.string.ios27_opt_compact_composer,
+            R.string.theme_ios27_title, SearchableFeature.Category.CUSTOMIZATION,
+            SearchableFeature.FragmentType.ACTIVITY, "themes_center",
+            "composer", "yazma", "mesaj", "input", "bar", "kompakt", "ios27"
+        )
+        add(
+            catalog, context, "ios27_bottom_tail_bubbles", R.string.ios27_opt_bottom_tail_bubbles,
+            R.string.theme_ios27_title, SearchableFeature.Category.CUSTOMIZATION,
+            SearchableFeature.FragmentType.ACTIVITY, "themes_center",
+            "bubble", "balon", "kuyruk", "tail", "ios", "ios27"
+        )
+        add(
+            catalog, context, "ios27_ios_icons", R.string.ios27_opt_ios_icons,
+            R.string.theme_ios27_title, SearchableFeature.Category.CUSTOMIZATION,
+            SearchableFeature.FragmentType.ACTIVITY, "themes_center",
+            "icon", "ikon", "sf", "chevron", "plus", "ios27"
+        )
+        add(
             catalog, context, "ghost_room", R.string.ghost_room_title,
             R.string.ghost_room_sum, SearchableFeature.Category.PRIVACY,
             privacy, null,
