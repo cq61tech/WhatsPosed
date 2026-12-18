@@ -988,9 +988,6 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             list.viewTreeObserver.addOnScrollChangedListener(sl)
         }
         for (d in holder.drawables) d.requestCapture()
-            }
-        }
-        for (d in holder.drawables) d.requestCapture()
     }
 
     private fun attachDynamicTopOffsetGuard(
