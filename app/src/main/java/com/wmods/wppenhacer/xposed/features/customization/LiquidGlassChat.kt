@@ -79,7 +79,6 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
     }
 
     private val holders = WeakHashMap<Activity, ChatGlassHolder>()
-    private val micDiagDone = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
     private val elasticViews = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -105,30 +104,13 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                         runCatching {
                             if (enableGlass) applyLiquidGlassChat(activity)
                             if (enableElastic) attachElasticMessages(activity)
-                        }.onFailure { err -> logDebug("[WP_MIC_ERR] " + err.stackTraceToString()) }
+                        }
                     }
                     decor.post { applyPass() }
                     decor.postDelayed({ applyPass() }, 240L)
                     decor.postDelayed({ applyPass() }, 620L)
-                    if (enableGlass && micDiagDone.add(activity)) {
-                        decor.postDelayed({ runCatching { dumpMicDiag(activity, "OPEN_1S") } }, 1200L)
-                        decor.postDelayed({ runCatching { dumpMicDiag(activity, "AFTER_6S") } }, 6500L)
-                    }
                 }
             }
-        }
-    }
-
-    private fun dumpMicDiag(activity: Activity, phase: String) {
-        logDebug("[WP_MIC_DIAG] === $phase ===")
-        for (name in listOf("footer", "buttons", "conversation_entry_action_button", "send_container", "voice_note_btn", "send", "input_layout_content")) {
-            val v = findByName(activity, name)
-            if (v == null) { logDebug("[WP_MIC_DIAG] $name=NULL"); continue }
-            val loc = IntArray(2); v.getLocationInWindow(loc)
-            val out = Outline(); val oe = runCatching { v.outlineProvider?.getOutline(v, out); out.isEmpty() }.getOrDefault(false)
-            val bg = v.background?.let { "${it.javaClass.simpleName}(a=${it.alpha},b=${it.bounds})" } ?: "null"
-            val img = (v as? ImageView)?.let { " img=${it.drawable?.javaClass?.simpleName}(b=${it.drawable?.bounds}) ia=${it.imageAlpha} itint=${it.imageTintList}" } ?: ""
-            logDebug("[WP_MIC_DIAG] $name vis=${v.visibility} shown=${v.isShown} a=${v.alpha} s=${v.scaleX}/${v.scaleY} tr=${v.translationX}/${v.translationY}/${v.translationZ} wh=${v.width}x${v.height} loc=${loc[0]},${loc[1]} clip=${v.clipToOutline} oe=$oe cb=${v.clipBounds} bg=$bg btint=${v.backgroundTintList}$img")
         }
     }
 
@@ -682,13 +664,45 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             )
         }
 
+        fun recoverActionView(v: View) {
+            if (v.visibility != View.VISIBLE) return
+            if (v.animation != null) v.clearAnimation()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && v.transitionAlpha < 1f) {
+                v.transitionAlpha = 1f
+            }
+            if (v.alpha < 1f) v.alpha = 1f
+            if (v.scaleX < 0.99f) v.scaleX = 1f
+            if (v.scaleY < 0.99f) v.scaleY = 1f
+        }
+
         fun styleBottomActionButtons() {
+            listOf("buttons", "conversation_entry_action_button", "send_container").forEach { wId ->
+                findByName(activity, wId)?.let { recoverActionView(it) }
+            }
             val actionBtnIds = listOf("voice_note_btn", "send", "input_circle_button", "conversation_entry_action_button")
             for (btnName in actionBtnIds) {
                 val btn = findByName(activity, btnName) ?: continue
-                if (btn === inputCard) continue
+                if (btn === inputCard || btn is android.view.ViewStub) continue
                 if (btnName == "conversation_entry_action_button" && btn is ViewGroup) continue
                 bottomExcluded.add(btn)
+                if (btn.width <= 0 || btn.height <= 0) {
+                    if (btn.tag != "wp_lg_wait_btn") {
+                        btn.tag = "wp_lg_wait_btn"
+                        btn.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                            override fun onLayoutChange(
+                                v: View, l: Int, t: Int, r: Int, b: Int,
+                                ol: Int, ot: Int, or: Int, ob: Int
+                            ) {
+                                if (v.width > 0 && v.height > 0) {
+                                    v.tag = null
+                                    v.removeOnLayoutChangeListener(this)
+                                    v.post { runCatching { styleBottomActionButtons() } }
+                                }
+                            }
+                        })
+                    }
+                    continue
+                }
                 btn.backgroundTintList = null
                 styleIsland(
                     activity = activity,
@@ -701,8 +715,11 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     radiusDp = 24f,
                     padHDp = 0f,
                     padVDp = 0f,
-                    preserveAccentTint = true
+                    preserveAccentTint = true,
+                    useOutlineClip = false
                 )
+                recoverActionView(btn)
+                btn.invalidate()
             }
         }
         styleBottomActionButtons()
@@ -1163,9 +1180,17 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         radiusDp: Float,
         padHDp: Float,
         padVDp: Float,
-        preserveAccentTint: Boolean = false
+        preserveAccentTint: Boolean = false,
+        useOutlineClip: Boolean = true
     ) {
         excludeSet.add(view)
+        val existing = view.background as? LiquidIslandDrawable
+        if (existing != null) {
+            if (!useOutlineClip && view.clipToOutline) view.clipToOutline = false
+            existing.requestCapture()
+            return
+        }
+
         val radiusPx = dpf(activity, radiusDp)
         if (padHDp > 0f || padVDp > 0f) {
             val ph = dp(activity, padHDp)
@@ -1174,42 +1199,39 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         }
 
         view.elevation = dpf(activity, 5f)
-        view.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(v: View, outline: Outline) {
-                if (v.width <= 0 || v.height <= 0) {
-                    ViewOutlineProvider.BACKGROUND.getOutline(v, outline)
-                    return
+        if (useOutlineClip) {
+            view.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, outline: Outline) {
+                    if (v.width <= 0 || v.height <= 0) {
+                        ViewOutlineProvider.BACKGROUND.getOutline(v, outline)
+                        return
+                    }
+                    val r = if (isCircle) min(v.width, v.height) / 2f else min(radiusPx, min(v.width, v.height) / 2f)
+                    outline.setRoundRect(0, 0, v.width, v.height, r)
                 }
-                val r = if (isCircle) min(v.width, v.height) / 2f else min(radiusPx, min(v.width, v.height) / 2f)
-                outline.setRoundRect(0, 0, v.width, v.height, r)
             }
-        }
-        if (view.width > 0 && view.height > 0) {
-            view.clipToOutline = true
-            view.invalidateOutline()
+            if (view.width > 0 && view.height > 0) {
+                view.clipToOutline = true
+                view.invalidateOutline()
+            } else {
+                view.clipToOutline = false
+                view.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                    override fun onLayoutChange(
+                        v: View, l: Int, t: Int, r: Int, b: Int,
+                        ol: Int, ot: Int, or: Int, ob: Int
+                    ) {
+                        if (v.width > 0 && v.height > 0) {
+                            v.removeOnLayoutChangeListener(this)
+                            v.clipToOutline = true
+                            v.invalidateOutline()
+                            (v.background as? LiquidIslandDrawable)?.requestCapture()
+                        }
+                    }
+                })
+            }
         } else {
             view.clipToOutline = false
-        }
-        if (view.width <= 0 || view.height <= 0) {
-            view.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
-                override fun onLayoutChange(
-                    v: View, l: Int, t: Int, r: Int, b: Int,
-                    ol: Int, ot: Int, or: Int, ob: Int
-                ) {
-                    if (v.width > 0 && v.height > 0) {
-                        v.removeOnLayoutChangeListener(this)
-                        v.clipToOutline = true
-                        v.invalidateOutline()
-                        (v.background as? LiquidIslandDrawable)?.requestCapture()
-                    }
-                }
-            })
-        }
-
-        val existing = view.background as? LiquidIslandDrawable
-        if (existing != null) {
-            existing.requestCapture()
-            return
+            view.outlineProvider = ViewOutlineProvider.BACKGROUND
         }
 
         val tintColor = when {
