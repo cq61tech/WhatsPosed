@@ -79,7 +79,8 @@ class ThemesPrefs(ctx: Context) {
     val ios27TranslucentHeader = BoolState(sp, "ios27_translucent_header", true)
     val ios27DockSearch = BoolState(sp, "fbb_dock_search", false)
     val ios27HideExtraIcons = BoolState(sp, "ios27_hide_extra_icons", false)
-    val ios27GlassChat = BoolState(sp, "ios27_glass_chat", true)
+    val ios27GlassChat = BoolState(sp, "liquid_glass_chat", true)
+    val ios27GlassChatLegacy = BoolState(sp, "ios27_glass_chat", true)
     val ios27GlassOverlays = BoolState(sp, "ios27_glass_overlays", true)
     val ios27GlassFabs = BoolState(sp, "ios27_glass_fabs", true)
     val ios27Bubbles = BoolState(sp, "ios27_bubbles", true)
@@ -177,6 +178,7 @@ class ThemesPrefs(ctx: Context) {
                 editor.putBoolean("ios27_enabled", true)
                 // Apply iOS 27 signature Liquid Glass Dock + chat islands + iOS context menu
                 editor.putBoolean("liquid_glass_chat", true)
+                editor.putBoolean("ios27_glass_chat", true)
                 editor.putBoolean("floatingmenu", true)
                 editor.putBoolean("floating_bottom_bar", true)
                 editor.putBoolean("fbb_dock_search", true)
@@ -674,7 +676,10 @@ private fun Ios27OptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Unit)
             ThemeToggleRow(
                 title = stringResource(R.string.ios27_opt_glass_chat),
                 checked = prefs.ios27GlassChat.value,
-                onChange = { prefs.ios27GlassChat.value = it }
+                onChange = {
+                    prefs.ios27GlassChat.value = it
+                    prefs.ios27GlassChatLegacy.value = it
+                }
             )
             ThemeToggleRow(
                 title = stringResource(R.string.ios27_opt_glass_overlays),

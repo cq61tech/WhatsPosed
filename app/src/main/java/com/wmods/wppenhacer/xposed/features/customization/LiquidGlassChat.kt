@@ -76,8 +76,6 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         var topOffsetWatcherAttached = false
         var bottomFloated = false
         var scrollBottomWatcherAttached = false
-        val origScrollBottomMargins = WeakHashMap<View, Int>()
-        var diagScheduled = false
     }
 
     private val holders = WeakHashMap<Activity, ChatGlassHolder>()
@@ -87,8 +85,11 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
     override fun getPluginName(): String = "LiquidGlassChat"
 
     override fun doHook() {
-        val enableGlass = xprefs.getBoolean("liquid_glass_chat", false) ||
-            (ThemeCoordinator.isIos27(xprefs) && xprefs.getBoolean("ios27_glass_chat", true))
+        val enableGlass = if (xprefs.contains("liquid_glass_chat")) {
+            xprefs.getBoolean("liquid_glass_chat", false)
+        } else {
+            ThemeCoordinator.isIos27(xprefs) && xprefs.getBoolean("ios27_glass_chat", true)
+        }
         val enableElastic = xprefs.getBoolean("elastic_message_press", false)
         if (!enableGlass && !enableElastic) return
 
@@ -176,7 +177,11 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
     private fun clearChainTransparent(from: View, upToInclusive: View) {
         var cur: View? = from
         while (cur != null) {
-            cur.setBackgroundColor(Color.TRANSPARENT)
+            cur.background = null
+            cur.backgroundTintList = null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                cur.foreground = null
+            }
             cur.elevation = 0f
             if (cur is ViewGroup) {
                 cur.clipChildren = false
@@ -184,6 +189,72 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             }
             if (cur === upToInclusive) break
             cur = cur.parent as? View
+        }
+    }
+
+    private fun collectTopClearViews(
+        activity: Activity,
+        topLca: ViewGroup?,
+        topBranch: View?,
+        toolbar: ViewGroup?
+    ): List<View> {
+        val out = ArrayList<View>(6)
+        val seen = Collections.newSetFromMap(IdentityHashMap<View, Boolean>())
+        fun add(v: View?) {
+            if (v != null && seen.add(v)) out.add(v)
+        }
+        add(topLca)
+        add(topBranch)
+        add(toolbar)
+        add(findByName(activity, "custom_view"))
+        var cur: View? = toolbar?.parent as? View
+        while (cur != null && cur !== topLca) {
+            add(cur)
+            if (cur === topBranch) break
+            cur = cur.parent as? View
+        }
+        return out
+    }
+
+    private fun stripViewsBackgrounds(views: List<View>) {
+        for (i in 0 until views.size) {
+            val v = views[i]
+            if (v.background != null) v.background = null
+            if (v.backgroundTintList != null) v.backgroundTintList = null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && v.foreground != null) {
+                v.foreground = null
+            }
+            if (v.elevation != 0f) v.elevation = 0f
+        }
+    }
+
+    private fun clearConversationTopInset(activity: Activity) {
+        findByName(activity, "conversation_layout")?.let { convLayout ->
+            if (convLayout is ViewGroup) {
+                convLayout.clipChildren = false
+                convLayout.clipToPadding = false
+            }
+            val clp = convLayout.layoutParams as? ViewGroup.MarginLayoutParams
+            if (clp != null && clp.topMargin != 0) {
+                clp.topMargin = 0
+                convLayout.layoutParams = clp
+            }
+            if (convLayout.paddingTop != 0) {
+                convLayout.setPadding(
+                    convLayout.paddingLeft,
+                    0,
+                    convLayout.paddingRight,
+                    convLayout.paddingBottom
+                )
+            }
+        }
+        findByName(activity, "conversation_background")?.let { wp ->
+            val wlp = wp.layoutParams as? ViewGroup.MarginLayoutParams
+            if (wlp != null && wlp.topMargin != 0) {
+                wlp.topMargin = 0
+                wp.layoutParams = wlp
+            }
+            if (wp.translationY != 0f) wp.translationY = 0f
         }
     }
 
@@ -214,7 +285,8 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         val holder = holderOf(activity)
 
         val toolbar = findByName(activity, "toolbar") as? ViewGroup
-        val topAnchor: View? = findByName(activity, "search_fragment_and_toolbar")
+        val topAnchor: View? = findByName(activity, "search_fragment_and_toolbar_holder")
+            ?: findByName(activity, "search_fragment_and_toolbar")
             ?: findByName(activity, "header")
             ?: findByName(activity, "toolbar_container")
             ?: toolbar
@@ -232,11 +304,13 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         val listBranch = if (topLca != null && list != null) directChildUnder(topLca, list) else list
 
         // --- 1) FLOAT WALLPAPER + LIST BEHIND TOP BAR ---
+        val topClearViews = collectTopClearViews(activity, topLca, topBranch, toolbar)
         if (topLca != null && topBranch != null && listBranch != null && topBranch !== listBranch) {
             topLca.clipChildren = false
             topLca.clipToPadding = false
-            topLca.setBackgroundColor(Color.TRANSPARENT)
             clearChainTransparent(toolbar ?: topAnchor!!, topBranch)
+            stripViewsBackgrounds(topClearViews)
+            clearConversationTopInset(activity)
 
             topBranch.translationZ = dpf(activity, 32f)
             toolbar?.translationZ = dpf(activity, 32f)
@@ -323,7 +397,11 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         // --- TOP BAR: sleeker 41dp floating pills with wide contact name room ---
         val sleekTopH = dp(activity, 44f)
         toolbar?.let { tb ->
-            tb.setBackgroundColor(Color.TRANSPARENT)
+            tb.background = null
+            tb.backgroundTintList = null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                tb.foreground = null
+            }
             tb.elevation = 0f
             tb.clipChildren = false
             tb.clipToPadding = false
@@ -491,12 +569,16 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             footer.translationZ = dpf(activity, 24f)
 
             // Clear intermediate wrapper backgrounds inside footer so nothing dims the glass
-            listOf("text_entry_layout", "input_layout", "conversation_entry_action_button", "send_container").forEach { idName ->
+            listOf("text_entry_layout", "input_layout", "buttons", "conversation_entry_action_button", "send_container").forEach { idName ->
                 findByName(activity, idName)?.let { v ->
                     if (v !== inputCard && (idName != "conversation_entry_action_button" || v is ViewGroup)) {
                         v.setBackgroundColor(Color.TRANSPARENT)
                         v.backgroundTintList = null
                         v.elevation = 0f
+                        if (v is ViewGroup) {
+                            v.clipChildren = false
+                            v.clipToPadding = false
+                        }
                     }
                 }
             }
@@ -675,6 +757,10 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 ?: footer?.takeIf { it.isShown && it.height > 0 }
                 ?: footerBranch?.takeIf { it.isShown && it.height > 0 }
 
+            if (scrollBtn is ViewGroup) {
+                scrollBtn.clipChildren = false
+                scrollBtn.clipToPadding = false
+            }
             if (scrollBtn.visibility == View.VISIBLE && scrollBtn.height > 0 && footerTopRef != null) {
                 val fLoc = IntArray(2)
                 val sLoc = IntArray(2)
@@ -683,20 +769,12 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 val naturalBottom = (sLoc[1] - scrollBtn.translationY.toInt()) + scrollBtn.height
                 val desiredBottom = fLoc[1] - dp(activity, 12f)
                 val overlap = naturalBottom - desiredBottom
-                if (overlap > dp(activity, 2f)) {
-                    val mlp = scrollBtn.layoutParams as? ViewGroup.MarginLayoutParams
-                    if (mlp != null) {
-                        val orig = holder.origScrollBottomMargins.getOrPut(scrollBtn) { mlp.bottomMargin }
-                        val maxAllowed = orig + footerTopRef.height + dp(activity, 40f)
-                        val nextMargin = (mlp.bottomMargin + overlap).coerceAtMost(maxAllowed)
-                        if (nextMargin != mlp.bottomMargin) {
-                            mlp.bottomMargin = nextMargin
-                            scrollBtn.layoutParams = mlp
-                        }
-                    } else {
-                        scrollBtn.translationY = -overlap.toFloat()
-                    }
+                val targetTy = if (overlap > dp(activity, 2f)) -overlap.toFloat() else 0f
+                if (abs(scrollBtn.translationY - targetTy) > 1f) {
+                    scrollBtn.translationY = targetTy
                 }
+            } else if (scrollBtn.translationY != 0f) {
+                scrollBtn.translationY = 0f
             }
         }
         syncScrollBottomButton()
@@ -731,58 +809,6 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         }
         for (d in holder.drawables) d.requestCapture()
 
-        if (!holder.diagScheduled) {
-            holder.diagScheduled = true
-            val decor = activity.window?.decorView
-            decor?.postDelayed({ runCatching { dumpDiag(activity, "OPEN_900MS") } }, 900L)
-            decor?.postDelayed({ runCatching { dumpDiag(activity, "AFTER_5000MS") } }, 5000L)
-        }
-    }
-
-    private fun dumpDiag(activity: Activity, phase: String) {
-        val ids = listOf(
-            "footer", "edit_layout", "buttons", "conversation_entry_action_button",
-            "send_container", "voice_note_btn", "send", "input_layout_content",
-            "conversation_root_layout", "search_fragment_and_toolbar_holder", "toolbar",
-            "coordinator", "conversation_background", "conversation_layout",
-            "banner_container", "pinnedMessagesBanner"
-        )
-        android.util.Log.e("WP_LG_DIAG", "=== $phase ===")
-        for (name in ids) {
-            val v = findByName(activity, name)
-            if (v == null) {
-                android.util.Log.e("WP_LG_DIAG", "$name: NULL")
-                continue
-            }
-            val loc = IntArray(2)
-            v.getLocationInWindow(loc)
-            val bg = v.background
-            val bgInfo = when (bg) {
-                null -> "null"
-                is android.graphics.drawable.ColorDrawable -> "Color(#${Integer.toHexString(bg.color)})"
-                else -> "${bg.javaClass.simpleName}(a=${bg.alpha},b=${bg.bounds})"
-            }
-            val out = Outline()
-            val outEmpty = runCatching { v.outlineProvider?.getOutline(v, out); out.isEmpty() }.getOrDefault(false)
-            val imgInfo = if (v is ImageView) {
-                " img=${v.drawable?.javaClass?.simpleName}(b=${v.drawable?.bounds}) imgA=${v.imageAlpha} tint=${v.imageTintList}"
-            } else ""
-            val pInfo = (v.parent as? ViewGroup)?.let { pg ->
-                " pClip=${pg.clipChildren}/${pg.clipToPadding}"
-            } ?: ""
-            android.util.Log.e(
-                "WP_LG_DIAG",
-                "$name [${v.javaClass.simpleName}] vis=${v.visibility} a=${v.alpha} s=${v.scaleX}/${v.scaleY} " +
-                    "tr=${v.translationX}/${v.translationY}/${v.translationZ} el=${v.elevation} " +
-                    "wh=${v.width}x${v.height} loc=${loc[0]},${loc[1]} clip=${v.clipToOutline} outEmpty=$outEmpty " +
-                    "bg=$bgInfo$imgInfo$pInfo"
-            )
-        }
-        activity.findViewById<View>(android.R.id.list)?.let { lv ->
-            val loc = IntArray(2)
-            lv.getLocationInWindow(loc)
-            android.util.Log.e("WP_LG_DIAG", "android.id.list wh=${lv.width}x${lv.height} loc=${loc[0]},${loc[1]} pad=${lv.paddingTop}/${lv.paddingBottom}")
-        }
     }
 
     private fun attachDynamicTopOffsetGuard(
@@ -798,8 +824,11 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         topExcluded: MutableSet<View>,
         dark: Boolean
     ) {
+        val cachedTopViews = collectTopClearViews(activity, topLca, topBranch, toolbar)
         val syncRunnable = Runnable {
             runCatching {
+                stripViewsBackgrounds(cachedTopViews)
+                clearConversationTopInset(activity)
                 syncTopOffsetsAndBanners(
                     activity, holder, topLca, toolbar, topAnchor, topBranch, listBranch, list,
                     sharedBackdrop, topExcluded, dark
@@ -835,6 +864,10 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         if (listBranch is ViewGroup) {
             listBranch.setOnHierarchyChangeListener(hierarchyWatcher)
         }
+        topBranch.viewTreeObserver.addOnPreDrawListener(ViewTreeObserver.OnPreDrawListener {
+            stripViewsBackgrounds(cachedTopViews)
+            true
+        })
     }
 
     private fun syncTopOffsetsAndBanners(
@@ -854,6 +887,12 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         val barView = toolbar?.takeIf { it.height > 0 } ?: topAnchor?.takeIf { it.height > 0 } ?: topBranch
         val barH = barView.height
         if (barH <= 0) return
+        (listBranch.layoutParams as? LinearLayout.LayoutParams)?.let { llp ->
+            if (llp.topMargin != -barH) {
+                llp.topMargin = -barH
+                listBranch.layoutParams = llp
+            }
+        }
 
         // Ust bar haplarini (back, contact, sag aksiyon menusu) ayni dikey merkezde hizala
         if (toolbar != null) {
@@ -1127,7 +1166,12 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 outline.setRoundRect(0, 0, v.width, v.height, r)
             }
         }
-        view.clipToOutline = view.width > 0 && view.height > 0
+        if (view.width > 0 && view.height > 0) {
+            view.clipToOutline = true
+            view.invalidateOutline()
+        } else {
+            view.clipToOutline = false
+        }
         if (view.width <= 0 || view.height <= 0) {
             view.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
                 override fun onLayoutChange(

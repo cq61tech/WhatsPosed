@@ -3007,11 +3007,31 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
 
     private fun styleGlassFab(view: View, palette: IosPalette, isConv: Boolean) {
         val isScrollBtn = getEntryName(view).contains("scroll", ignoreCase = true) || isConv
+        if (isConv && isScrollBtn) {
+            val chatGlassOn = if (xprefs.contains("liquid_glass_chat")) {
+                xprefs.getBoolean("liquid_glass_chat", false)
+            } else {
+                xprefs.getBoolean("ios27_glass_chat", true)
+            }
+            if (chatGlassOn) return
+        }
+        val target = if (isScrollBtn && view is ViewGroup) {
+            val iconId = Utils.getID("scroll_bottom_icon", "id")
+            val iconView = if (iconId > 0) view.findViewById<View>(iconId) else null
+            if (iconView != null) {
+                view.background = null
+                view.backgroundTintList = null
+                view.clipToOutline = false
+                view.clipChildren = false
+                view.clipToPadding = false
+                iconView
+            } else view
+        } else view
         val topCol = if (isScrollBtn) palette.glassTop else palette.accentGreen
         val botCol = if (isScrollBtn) palette.glassBottom else ColorUtils.blendARGB(palette.accentGreen, Color.BLACK, 0.12f)
         val borderCol = if (isScrollBtn) palette.glassBorder else 0x55FFFFFF
         val glass = buildGlassDrawable(
-            context = view.context,
+            context = target.context,
             topColor = topCol,
             bottomColor = botCol,
             borderColor = borderCol,
@@ -3019,12 +3039,29 @@ class IOS27Theme(loader: ClassLoader, preferences: SharedPreferences) :
             radiusDp = 28f,
             topOnly = false
         )
-        view.backgroundTintList = null
-        view.background = RippleDrawable(ColorStateList.valueOf(palette.ripple), glass, null)
-        view.elevation = dp(view.context, 6f).toFloat()
-        view.clipToOutline = true
-        if (view is ImageView) {
-            view.imageTintList = ColorStateList.valueOf(
+        target.backgroundTintList = null
+        target.background = RippleDrawable(ColorStateList.valueOf(palette.ripple), glass, null)
+        target.elevation = dp(target.context, 6f).toFloat()
+        if (target.width > 0 && target.height > 0) {
+            target.clipToOutline = true
+            target.invalidateOutline()
+        } else {
+            target.clipToOutline = false
+            target.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(
+                    v: View, l: Int, t: Int, r: Int, b: Int,
+                    ol: Int, ot: Int, or: Int, ob: Int
+                ) {
+                    if (v.width > 0 && v.height > 0) {
+                        v.removeOnLayoutChangeListener(this)
+                        v.clipToOutline = true
+                        v.invalidateOutline()
+                    }
+                }
+            })
+        }
+        if (target is ImageView) {
+            target.imageTintList = ColorStateList.valueOf(
                 if (isScrollBtn) palette.textPrimary else Color.WHITE
             )
         }
