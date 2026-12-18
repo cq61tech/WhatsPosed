@@ -79,7 +79,9 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         var cleanupAttached = false
         var contentRef: java.lang.ref.WeakReference<View>? = null
         var listRef: java.lang.ref.WeakReference<View>? = null
+        var topLcaRef: java.lang.ref.WeakReference<View>? = null
         var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+        var topGlobalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
         var listScrollListener: ViewTreeObserver.OnScrollChangedListener? = null
         var elasticScrollListener: ViewTreeObserver.OnScrollChangedListener? = null
         val origScrollBottomMargins = WeakHashMap<View, Int>()
@@ -95,6 +97,11 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     if (vto.isAlive) vto.removeOnGlobalLayoutListener(gl)
                 }
             }
+            topGlobalLayoutListener?.let { tgl ->
+                topLcaRef?.get()?.viewTreeObserver?.let { vto ->
+                    if (vto.isAlive) vto.removeOnGlobalLayoutListener(tgl)
+                }
+            }
             listScrollListener?.let { sl ->
                 listRef?.get()?.viewTreeObserver?.let { vto ->
                     if (vto.isAlive) vto.removeOnScrollChangedListener(sl)
@@ -106,10 +113,12 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                 }
             }
             globalLayoutListener = null
+            topGlobalLayoutListener = null
             listScrollListener = null
             elasticScrollListener = null
             contentRef = null
             listRef = null
+            topLcaRef = null
             elasticAttached = false
             listListenerAttached = false
             sendWatcherAttached = false
@@ -212,18 +221,90 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         return cur
     }
 
-    private fun clearChainTransparent(from: View, upToInclusive: View) {
+    private fun ensureTransparent(v: View): Boolean {
+        val bg = v.background
+        if (bg is LiquidIslandDrawable || bg is StaticFrostedPillDrawable) return false
+        var changed = false
+        if (bg != null && !(bg is android.graphics.drawable.ColorDrawable && bg.color == Color.TRANSPARENT)) {
+            v.setBackgroundColor(Color.TRANSPARENT)
+            changed = true
+        }
+        if (v.backgroundTintList != null) {
+            v.backgroundTintList = null
+            changed = true
+        }
+        if (v.elevation != 0f) {
+            v.elevation = 0f
+            changed = true
+        }
+        return changed
+    }
+
+    private fun clearChainTransparent(from: View, upToInclusive: View): Boolean {
+        var changed = false
         var cur: View? = from
         while (cur != null) {
-            cur.setBackgroundColor(Color.TRANSPARENT)
-            cur.elevation = 0f
+            if (ensureTransparent(cur)) changed = true
             if (cur is ViewGroup) {
-                cur.clipChildren = false
-                cur.clipToPadding = false
+                if (cur.clipChildren) cur.clipChildren = false
+                if (cur.clipToPadding) cur.clipToPadding = false
             }
             if (cur === upToInclusive) break
             cur = cur.parent as? View
         }
+        return changed
+    }
+
+    private fun floatListBehindTop(listBranch: View, topH: Int): Boolean {
+        if (topH <= 0) return false
+        var changed = false
+        if (listBranch is ViewGroup) {
+            listBranch.clipChildren = false
+            listBranch.clipToPadding = false
+        }
+        val lp = listBranch.layoutParams
+        when (lp) {
+            is RelativeLayout.LayoutParams -> {
+                lp.removeRule(RelativeLayout.BELOW)
+                lp.addRule(RelativeLayout.ALIGN_PARENT_TOP)
+                if (lp.topMargin != 0) lp.topMargin = 0
+                listBranch.layoutParams = lp
+                changed = true
+            }
+            is LinearLayout.LayoutParams -> {
+                if (lp.topMargin != -topH) {
+                    lp.topMargin = -topH
+                    listBranch.layoutParams = lp
+                    changed = true
+                }
+            }
+            is FrameLayout.LayoutParams -> {
+                if (lp.topMargin != 0) {
+                    lp.topMargin = 0
+                    listBranch.layoutParams = lp
+                    changed = true
+                }
+            }
+            else -> {
+                val handled = runCatching {
+                    if (lp != null && lp.javaClass.name.contains("ConstraintLayout")) {
+                        lp.javaClass.getField("topToBottom").setInt(lp, -1)
+                        lp.javaClass.getField("topToTop").setInt(lp, 0)
+                        if (lp is ViewGroup.MarginLayoutParams) lp.topMargin = 0
+                        listBranch.layoutParams = lp
+                        true
+                    } else false
+                }.getOrDefault(false)
+                if (handled) {
+                    changed = true
+                } else if (lp is ViewGroup.MarginLayoutParams && lp.topMargin != -topH) {
+                    lp.topMargin = -topH
+                    listBranch.layoutParams = lp
+                    changed = true
+                }
+            }
+        }
+        return changed
     }
 
     private fun setSleekIslandHeight(view: View, heightPx: Int) {
@@ -1025,8 +1106,15 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         toolbar?.addOnLayoutChangeListener(layoutWatcher)
         topBranch.addOnLayoutChangeListener(layoutWatcher)
         listBranch.addOnLayoutChangeListener(layoutWatcher)
-
         topLca.addOnLayoutChangeListener(layoutWatcher)
+
+        holder.topLcaRef = java.lang.ref.WeakReference(topLca)
+        val tgl = ViewTreeObserver.OnGlobalLayoutListener {
+            topBranch.removeCallbacks(syncRunnable)
+            topBranch.post(syncRunnable)
+        }
+        holder.topGlobalLayoutListener = tgl
+        topLca.viewTreeObserver.addOnGlobalLayoutListener(tgl)
     }
 
     private fun syncTopOffsetsAndBanners(
@@ -1046,6 +1134,38 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         val barView = toolbar?.takeIf { it.height > 0 } ?: topAnchor?.takeIf { it.height > 0 } ?: topBranch
         val barH = barView.height
         if (barH <= 0) return
+
+        // Mesaj sabitlenince veya ActionMode kapaninca geri gelen siyah ust bar zeminini temizle
+        var topSurfaceFixed = false
+        if (clearChainTransparent(toolbar ?: topAnchor ?: topBranch, topBranch)) {
+            topSurfaceFixed = true
+        }
+        if (ensureTransparent(topLca)) topSurfaceFixed = true
+        for (wrapperId in listOf(
+            "custom_view",
+            "search_fragment_and_toolbar_holder",
+            "search_fragment_and_toolbar",
+            "header",
+            "toolbar_container",
+            "conversation_header",
+            "pinned_messages_container",
+            "pin_in_chat_banner_container"
+        )) {
+            val wv = findByName(activity, wrapperId) ?: continue
+            if (wv.tag == "wp_lg_static_pin_v2") continue
+            if (ensureTransparent(wv)) topSurfaceFixed = true
+        }
+        if (topBranch is ViewGroup) {
+            for (i in 0 until topBranch.childCount) {
+                val c = topBranch.getChildAt(i)
+                if (c === toolbar || c.tag == "wp_lg_static_pin_v2") continue
+                val cName = if (c.id != View.NO_ID && c.id > 0) {
+                    runCatching { c.resources.getResourceEntryName(c.id) }.getOrDefault("").lowercase()
+                } else ""
+                if (cName.contains("search") && cName != "search_fragment_and_toolbar") continue
+                if (ensureTransparent(c)) topSurfaceFixed = true
+            }
+        }
 
         // Ust bar haplarini (back, contact, sag aksiyon menusu) ayni dikey merkezde hizala
         if (toolbar != null) {
@@ -1126,6 +1246,14 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         barView.getLocationInWindow(barLoc)
         listBranch.getLocationInWindow(listBranchLoc)
 
+        // Sabit mesaj cikinca duvar kagidi / liste ust barin altina itildiyse tekrar arkasina cek
+        if (listBranchLoc[1] > barLoc[1] + dp(activity, 2f)) {
+            if (floatListBehindTop(listBranch, barH)) {
+                topSurfaceFixed = true
+                listBranch.getLocationInWindow(listBranchLoc)
+            }
+        }
+
         val visualBarBottomInListBranch = (barLoc[1] + barH - listBranchLoc[1]).coerceAtLeast(barH)
         val gapPx = dp(activity, 4f)
 
@@ -1136,6 +1264,16 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
 
         for (banner in banners) {
             if (banner.visibility != View.VISIBLE || banner.height <= 0) continue
+            // Sabit mesajin dis kapsayicisinda siyah zemin varsa ust bar arkasinda kalmamasi icin temizle
+            var bp: View? = banner.parent as? View
+            while (bp != null && bp !== topLca && bp !== listBranch && bp !== sharedBackdrop && bp !== list) {
+                if (ensureTransparent(bp)) topSurfaceFixed = true
+                if (bp is ViewGroup) {
+                    if (bp.clipChildren) bp.clipChildren = false
+                    if (bp.clipToPadding) bp.clipToPadding = false
+                }
+                bp = bp.parent as? View
+            }
             val bLoc = IntArray(2)
             banner.getLocationInWindow(bLoc)
             val naturalTopInListBranch = (bLoc[1] - banner.translationY.toInt()) - listBranchLoc[1]
@@ -1227,6 +1365,10 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     list.paddingBottom
                 )
             }
+        }
+
+        if (topSurfaceFixed) {
+            for (d in holder.drawables) d.requestCapture()
         }
     }
 
