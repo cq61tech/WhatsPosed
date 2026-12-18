@@ -79,6 +79,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
     }
 
     private val holders = WeakHashMap<Activity, ChatGlassHolder>()
+    private val micDiagDone = Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
     private val elasticViews = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -104,13 +105,30 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                         runCatching {
                             if (enableGlass) applyLiquidGlassChat(activity)
                             if (enableElastic) attachElasticMessages(activity)
-                        }
+                        }.onFailure { err -> logDebug("[WP_MIC_ERR] " + err.stackTraceToString()) }
                     }
                     decor.post { applyPass() }
                     decor.postDelayed({ applyPass() }, 240L)
                     decor.postDelayed({ applyPass() }, 620L)
+                    if (enableGlass && micDiagDone.add(activity)) {
+                        decor.postDelayed({ runCatching { dumpMicDiag(activity, "OPEN_1S") } }, 1200L)
+                        decor.postDelayed({ runCatching { dumpMicDiag(activity, "AFTER_6S") } }, 6500L)
+                    }
                 }
             }
+        }
+    }
+
+    private fun dumpMicDiag(activity: Activity, phase: String) {
+        logDebug("[WP_MIC_DIAG] === $phase ===")
+        for (name in listOf("footer", "buttons", "conversation_entry_action_button", "send_container", "voice_note_btn", "send", "input_layout_content")) {
+            val v = findByName(activity, name)
+            if (v == null) { logDebug("[WP_MIC_DIAG] $name=NULL"); continue }
+            val loc = IntArray(2); v.getLocationInWindow(loc)
+            val out = Outline(); val oe = runCatching { v.outlineProvider?.getOutline(v, out); out.isEmpty() }.getOrDefault(false)
+            val bg = v.background?.let { "${it.javaClass.simpleName}(a=${it.alpha},b=${it.bounds})" } ?: "null"
+            val img = (v as? ImageView)?.let { " img=${it.drawable?.javaClass?.simpleName}(b=${it.drawable?.bounds}) ia=${it.imageAlpha} itint=${it.imageTintList}" } ?: ""
+            logDebug("[WP_MIC_DIAG] $name vis=${v.visibility} shown=${v.isShown} a=${v.alpha} s=${v.scaleX}/${v.scaleY} tr=${v.translationX}/${v.translationY}/${v.translationZ} wh=${v.width}x${v.height} loc=${loc[0]},${loc[1]} clip=${v.clipToOutline} oe=$oe cb=${v.clipBounds} bg=$bg btint=${v.backgroundTintList}$img")
         }
     }
 
