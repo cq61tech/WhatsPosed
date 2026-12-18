@@ -867,7 +867,4 @@
     <string name="wpfb_dock_search">Dock üstü kayan arama hapı</string>
     <string name="wpfb_dock_search_sum">Ana ekranda alt çubuğun üstünde ortalanmış kompakt Liquid Glass arama hapı gösterir</string>
     <string name="ios27_opt_hide_extra_icons">Ekstra üst bar ikonlarını (Grid / QR) (...) menüsüne gizle</string>
-    <string name="ios27_opt_compact_composer">iOS kompakt yazma çubuğu</string>
-    <string name="ios27_opt_bottom_tail_bubbles">iOS alt kuyruklu mesaj balonları</string>
-    <string name="ios27_opt_ios_icons">iOS ince ikonlar (SF stili)</string>
 </resources>
