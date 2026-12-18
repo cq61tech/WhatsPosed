@@ -214,6 +214,15 @@ class AntiRevoke(loader: ClassLoader, preferences: SharedPreferences) :
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun doHook() {
+        WppCore.addListenerActivity { activity, type ->
+            if (activity.javaClass.simpleName == "Conversation" &&
+                type == WppCore.ActivityChangeState.ChangeType.DESTROYED
+            ) {
+                originalMessageKeyCache.clear()
+                revokedTimestampCache.clear()
+            }
+        }
+
         val antiRevokeMessageMethod = Unobfuscator.loadAntiRevokeMessageMethod(classLoader)
         val unknownStatusPlaybackMethod = Unobfuscator.loadUnknownStatusPlaybackMethod(classLoader)
         val statusPlaybackClass = Unobfuscator.loadStatusPlaybackViewClass(classLoader)
