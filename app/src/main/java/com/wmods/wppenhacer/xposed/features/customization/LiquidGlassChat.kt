@@ -77,6 +77,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         var bottomFloated = false
         var scrollBottomWatcherAttached = false
         val origScrollBottomMargins = WeakHashMap<View, Int>()
+        var diagScheduled = false
     }
 
     private val holders = WeakHashMap<Activity, ChatGlassHolder>()
@@ -729,6 +730,59 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             }
         }
         for (d in holder.drawables) d.requestCapture()
+
+        if (!holder.diagScheduled) {
+            holder.diagScheduled = true
+            val decor = activity.window?.decorView
+            decor?.postDelayed({ runCatching { dumpDiag(activity, "OPEN_900MS") } }, 900L)
+            decor?.postDelayed({ runCatching { dumpDiag(activity, "AFTER_5000MS") } }, 5000L)
+        }
+    }
+
+    private fun dumpDiag(activity: Activity, phase: String) {
+        val ids = listOf(
+            "footer", "edit_layout", "buttons", "conversation_entry_action_button",
+            "send_container", "voice_note_btn", "send", "input_layout_content",
+            "conversation_root_layout", "search_fragment_and_toolbar_holder", "toolbar",
+            "coordinator", "conversation_background", "conversation_layout",
+            "banner_container", "pinnedMessagesBanner"
+        )
+        android.util.Log.e("WP_LG_DIAG", "=== $phase ===")
+        for (name in ids) {
+            val v = findByName(activity, name)
+            if (v == null) {
+                android.util.Log.e("WP_LG_DIAG", "$name: NULL")
+                continue
+            }
+            val loc = IntArray(2)
+            v.getLocationInWindow(loc)
+            val bg = v.background
+            val bgInfo = when (bg) {
+                null -> "null"
+                is android.graphics.drawable.ColorDrawable -> "Color(#${Integer.toHexString(bg.color)})"
+                else -> "${bg.javaClass.simpleName}(a=${bg.alpha},b=${bg.bounds})"
+            }
+            val out = Outline()
+            val outEmpty = runCatching { v.outlineProvider?.getOutline(v, out); out.isEmpty() }.getOrDefault(false)
+            val imgInfo = if (v is ImageView) {
+                " img=${v.drawable?.javaClass?.simpleName}(b=${v.drawable?.bounds}) imgA=${v.imageAlpha} tint=${v.imageTintList}"
+            } else ""
+            val pInfo = (v.parent as? ViewGroup)?.let { pg ->
+                " pClip=${pg.clipChildren}/${pg.clipToPadding}"
+            } ?: ""
+            android.util.Log.e(
+                "WP_LG_DIAG",
+                "$name [${v.javaClass.simpleName}] vis=${v.visibility} a=${v.alpha} s=${v.scaleX}/${v.scaleY} " +
+                    "tr=${v.translationX}/${v.translationY}/${v.translationZ} el=${v.elevation} " +
+                    "wh=${v.width}x${v.height} loc=${loc[0]},${loc[1]} clip=${v.clipToOutline} outEmpty=$outEmpty " +
+                    "bg=$bgInfo$imgInfo$pInfo"
+            )
+        }
+        activity.findViewById<View>(android.R.id.list)?.let { lv ->
+            val loc = IntArray(2)
+            lv.getLocationInWindow(loc)
+            android.util.Log.e("WP_LG_DIAG", "android.id.list wh=${lv.width}x${lv.height} loc=${loc[0]},${loc[1]} pad=${lv.paddingTop}/${lv.paddingBottom}")
+        }
     }
 
     private fun attachDynamicTopOffsetGuard(
