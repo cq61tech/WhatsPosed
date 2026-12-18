@@ -18,8 +18,8 @@ abstract class OnMultiClickListener(
             lastClick = System.currentTimeMillis()
             clicks++
         } else {
-            lastClick = 0L
-            clicks = 0
+            lastClick = System.currentTimeMillis()
+            clicks = 1
         }
 
         if (clicks >= targetClicks) {

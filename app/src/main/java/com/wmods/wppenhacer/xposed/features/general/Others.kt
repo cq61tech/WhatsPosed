@@ -564,6 +564,14 @@ class Others(loader: ClassLoader, preferences: SharedPreferences) : Feature(load
                     }
                 }
                 view.setOnClickListener(onMultiClickListener)
+                if (!xprefs.getBoolean("elastic_message_press", false)) {
+                    view.setOnTouchListener(null)
+                    view.post {
+                        if (!xprefs.getBoolean("elastic_message_press", false)) {
+                            view.setOnTouchListener(null)
+                        }
+                    }
+                }
             }
         })
     }

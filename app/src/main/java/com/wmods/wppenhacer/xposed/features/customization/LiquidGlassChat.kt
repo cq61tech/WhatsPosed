@@ -76,6 +76,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         var topOffsetWatcherAttached = false
         var bottomFloated = false
         var scrollBottomWatcherAttached = false
+        var micGuardAttached = false
     }
 
     private val holders = WeakHashMap<Activity, ChatGlassHolder>()
@@ -572,8 +573,9 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             listOf("text_entry_layout", "input_layout", "buttons", "conversation_entry_action_button", "send_container").forEach { idName ->
                 findByName(activity, idName)?.let { v ->
                     if (v !== inputCard && (idName != "conversation_entry_action_button" || v is ViewGroup)) {
-                        v.setBackgroundColor(Color.TRANSPARENT)
-                        v.backgroundTintList = null
+                        if (v.background != null) v.background = null
+                        if (v.backgroundTintList != null) v.backgroundTintList = null
+                        v.clipBounds = null
                         v.elevation = 0f
                         if (v is ViewGroup) {
                             v.clipChildren = false
@@ -664,20 +666,39 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             )
         }
 
-        fun recoverActionView(v: View) {
+        fun recoverActionView(v: View, forceClearAnim: Boolean = false) {
             if (v.visibility != View.VISIBLE) return
-            if (v.animation != null) v.clearAnimation()
+            val anim = v.animation
+            if (anim != null && (forceClearAnim || !anim.hasStarted() || anim.hasEnded())) {
+                v.clearAnimation()
+            }
+            if (v.clipBounds != null) v.clipBounds = null
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && v.transitionAlpha < 1f) {
                 v.transitionAlpha = 1f
             }
-            if (v.alpha < 1f) v.alpha = 1f
-            if (v.scaleX < 0.99f) v.scaleX = 1f
-            if (v.scaleY < 0.99f) v.scaleY = 1f
+            if (v.animation == null) {
+                if (v.alpha < 1f) v.alpha = 1f
+                if (v.scaleX < 0.99f) v.scaleX = 1f
+                if (v.scaleY < 0.99f) v.scaleY = 1f
+            }
+        }
+
+        fun kickActionRenderNode(v: View) {
+            if (v.visibility != View.VISIBLE || v.isPressed || v.width <= 0 || v.height <= 0) return
+            v.animate().cancel()
+            recoverActionView(v, forceClearAnim = true)
+            v.clipToOutline = false
+            v.visibility = View.INVISIBLE
+            v.visibility = View.VISIBLE
+            v.jumpDrawablesToCurrentState()
+            (v.background as? LiquidIslandDrawable)?.requestCapture()
+            v.invalidate()
+            (v.parent as? View)?.invalidate()
         }
 
         fun styleBottomActionButtons() {
             listOf("buttons", "conversation_entry_action_button", "send_container").forEach { wId ->
-                findByName(activity, wId)?.let { recoverActionView(it) }
+                findByName(activity, wId)?.let { recoverActionView(it, forceClearAnim = true) }
             }
             val actionBtnIds = listOf("voice_note_btn", "send", "input_circle_button", "conversation_entry_action_button")
             for (btnName in actionBtnIds) {
@@ -703,6 +724,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     }
                     continue
                 }
+                val wasStyled = btn.background is LiquidIslandDrawable
                 btn.backgroundTintList = null
                 styleIsland(
                     activity = activity,
@@ -718,11 +740,45 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     preserveAccentTint = true,
                     useOutlineClip = false
                 )
-                recoverActionView(btn)
-                btn.invalidate()
+                if (dark && btn is ImageView) {
+                    btn.imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                }
+                if (!wasStyled) {
+                    kickActionRenderNode(btn)
+                } else {
+                    recoverActionView(btn, forceClearAnim = true)
+                    btn.invalidate()
+                }
             }
         }
         styleBottomActionButtons()
+
+        if (!holder.micGuardAttached && footer != null) {
+            val cachedWrappers = listOfNotNull(
+                footer,
+                findByName(activity, "buttons"),
+                findByName(activity, "conversation_entry_action_button"),
+                findByName(activity, "send_container")
+            )
+            val cachedMic = findByName(activity, "voice_note_btn")
+            if (cachedMic != null) {
+                holder.micGuardAttached = true
+                footer.viewTreeObserver.addOnPreDrawListener(ViewTreeObserver.OnPreDrawListener {
+                    for (i in 0 until cachedWrappers.size) {
+                        recoverActionView(cachedWrappers[i], forceClearAnim = false)
+                    }
+                    if (cachedMic.visibility == View.VISIBLE && cachedMic.width > 0 && cachedMic.height > 0) {
+                        recoverActionView(cachedMic, forceClearAnim = false)
+                        if (cachedMic.clipToOutline) cachedMic.clipToOutline = false
+                        if (cachedMic.background !is LiquidIslandDrawable) {
+                            cachedMic.post { runCatching { styleBottomActionButtons() } }
+                        }
+                    }
+                    true
+                })
+                cachedMic.postDelayed({ runCatching { kickActionRenderNode(cachedMic) } }, 850L)
+            }
+        }
 
         // --- 3) KEEP SCROLL-TO-BOTTOM BUTTON ABOVE LIQUID GLASS FOOTER ---
         fun isDescendantOf(node: View, ancestor: View?): Boolean {
