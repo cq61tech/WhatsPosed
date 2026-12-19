@@ -244,6 +244,9 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
 
     private fun styleOf(bar: ViewGroup): Style = barStyles.getOrPut(bar) { readStyle() }
 
+    private fun stockDockHeightPx(style: Style): Int =
+        Utils.dipToPixels((58 + style.padVDp.coerceAtMost(4)).coerceIn(56, 62).toFloat())
+
     private fun setupFloatingBar(bar: ViewGroup): Boolean {
         try {
             val container = bar.parent as? ViewGroup ?: return false
@@ -300,12 +303,13 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             params.bottomMargin = bottomMargin
             container.layoutParams = params
         }
+        val desiredBarH = if (style.stockIosWa) stockDockHeightPx(style) else ViewGroup.LayoutParams.WRAP_CONTENT
         val barParams = bar.layoutParams
         if (barParams.width != ViewGroup.LayoutParams.MATCH_PARENT
-            || barParams.height != ViewGroup.LayoutParams.WRAP_CONTENT
+            || barParams.height != desiredBarH
         ) {
             barParams.width = ViewGroup.LayoutParams.MATCH_PARENT
-            barParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            barParams.height = desiredBarH
             bar.layoutParams = barParams
         }
     }
@@ -379,11 +383,11 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         } else if (style.glass) {
             if (bar.background !is GlassDrawable) {
                 val glassTint = if (style.stockIosWa) {
-                    if (light) 0xFFF2F4F8.toInt() else 0xFF282A2E.toInt()
+                    if (light) 0xFFF2F3F7.toInt() else 0xFF3A3C42.toInt()
                 } else {
                     barColor or (0xFF shl 24)
                 }
-                val glassOpacity = if (style.stockIosWa) style.glassAlpha.coerceIn(45, 78) else style.glassAlpha
+                val glassOpacity = if (style.stockIosWa) style.glassAlpha.coerceIn(74, 86) else style.glassAlpha
                 val glass = GlassDrawable(
                     container = container,
                     bar = bar,
@@ -391,8 +395,8 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                     tint = glassTint,
                     opacityPercent = glassOpacity,
                     light = light,
-                    edgeWidth = Utils.dipToPixels(if (style.stockIosWa) 1.25f else if (style.liquid) 1.35f else 1.2f).toFloat(),
-                    liquidMode = style.liquid,
+                    edgeWidth = Utils.dipToPixels(if (style.stockIosWa) 1.0f else if (style.liquid) 1.35f else 1.2f).toFloat(),
+                    liquidMode = style.liquid && !style.stockIosWa,
                     fullPill = style.stockIosWa,
                     stockIosWa = style.stockIosWa,
                 )
@@ -425,17 +429,20 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val sideMargin = Utils.dipToPixels(style.sideMarginDp.toFloat())
         val isHomeAct = findActivity(bar.context)?.javaClass?.simpleName?.contains("HomeActivity", ignoreCase = true) == true
         val splitSearch = style.stockIosWa && style.dockSearch && isHomeAct
-        val searchDiam = (if (bar.height > 0) bar.height else Utils.dipToPixels(60f))
-            .coerceIn(Utils.dipToPixels(48f), Utils.dipToPixels(72f))
+        val desiredBarH = if (style.stockIosWa) stockDockHeightPx(style) else ViewGroup.LayoutParams.WRAP_CONTENT
+        val searchDiam = if (style.stockIosWa) stockDockHeightPx(style) else Utils.dipToPixels(60f)
         val targetRightMargin = if (splitSearch) sideMargin + searchDiam + Utils.dipToPixels(10f) else sideMargin
+        if (style.stockIosWa && bar.minimumHeight != desiredBarH) {
+            bar.minimumHeight = desiredBarH
+        }
         val params = bar.layoutParams as? ViewGroup.MarginLayoutParams
         if (params != null && (params.width != ViewGroup.LayoutParams.MATCH_PARENT
-                || params.height != ViewGroup.LayoutParams.WRAP_CONTENT
+                || params.height != desiredBarH
                 || params.leftMargin != sideMargin || params.topMargin != 0
                 || params.rightMargin != targetRightMargin || params.bottomMargin != 0)
         ) {
             params.width = ViewGroup.LayoutParams.MATCH_PARENT
-            params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            params.height = desiredBarH
             params.setMargins(sideMargin, 0, targetRightMargin, 0)
             bar.layoutParams = params
         }
@@ -468,6 +475,14 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
     }
 
     private fun enforcePadding(bar: ViewGroup, style: Style) {
+        if (style.stockIosWa) {
+            val h = Utils.dipToPixels((4 + style.padHDp.coerceAtMost(4)).toFloat())
+            val v = Utils.dipToPixels(2f)
+            if (bar.paddingTop != v || bar.paddingStart != h || bar.paddingEnd != h || bar.paddingBottom != v) {
+                bar.setPaddingRelative(h, v, h, v)
+            }
+            return
+        }
         val base = basePadding.getOrPut(bar) {
             intArrayOf(
                 bar.paddingTop,
@@ -499,9 +514,10 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         bar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             val style = styleOf(bar)
             enforcePadding(bar, style)
+            val desiredH = if (style.stockIosWa) stockDockHeightPx(style) else ViewGroup.LayoutParams.WRAP_CONTENT
             val params = bar.layoutParams
-            if (params != null && params.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
-                params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            if (params != null && params.height != desiredH) {
+                params.height = desiredH
                 bar.layoutParams = params
             }
             styleItems(bar, style, isLightColor(barColors[bar] ?: 0xFF121212.toInt()))
@@ -747,6 +763,19 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
     }
 
     private fun itemsNeedWork(bar: ViewGroup, style: Style): Boolean {
+        if (style.stockIosWa) {
+            val iconContId = Utils.getID("navigation_bar_item_icon_container", "id")
+            if (iconContId > 0) {
+                val ic = bar.findViewById<View>(iconContId)
+                val lp = ic?.layoutParams as? ViewGroup.MarginLayoutParams
+                if (lp != null && lp.topMargin > Utils.dipToPixels(9f)) return true
+            }
+            val labelsId = Utils.getID("navigation_bar_item_labels_group", "id")
+            if (labelsId > 0) {
+                val lg = bar.findViewById<View>(labelsId)
+                if (lg != null && lg.paddingBottom > Utils.dipToPixels(2f)) return true
+            }
+        }
         if (!style.hideLabels && style.textSizeSp == 0 && style.labelGapDp == 0) return false
         var work = false
         for (i in 0 until bar.childCount) {
@@ -1227,22 +1256,53 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
     }
 
     private fun applyStockIosTabs(bar: ViewGroup, light: Boolean, style: Style) {
+        callApi(bar, "setItemPaddingTop", Int::class.javaPrimitiveType!!, Utils.dipToPixels(5f))
+        callApi(bar, "setItemPaddingBottom", Int::class.javaPrimitiveType!!, Utils.dipToPixels(5f))
+
         val menuGroup = if (bar.childCount == 1 && bar.getChildAt(0) is ViewGroup) {
             bar.getChildAt(0) as ViewGroup
         } else {
             bar
         }
+        menuGroup.clipChildren = false
+        menuGroup.clipToPadding = false
+        menuGroup.setPadding(0, 0, 0, 0)
+        menuGroup.layoutParams?.let { mlp ->
+            if (mlp.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                mlp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                menuGroup.layoutParams = mlp
+            }
+        }
+
         val fill = if (style.indicatorColor != 0) {
             style.indicatorColor
         } else if (light) {
-            0x24000000
+            0x22000000
         } else {
-            0xCC0D0E10.toInt()
+            0xEA141519.toInt()
         }
         val insetH = Utils.dipToPixels(2f)
         val insetV = Utils.dipToPixels(2f)
+        val iconContId = Utils.getID("navigation_bar_item_icon_container", "id")
+        val labelsGroupId = Utils.getID("navigation_bar_item_labels_group", "id")
+        val smallLabelId = Utils.getID("navigation_bar_item_small_label_view", "id")
+        val largeLabelId = Utils.getID("navigation_bar_item_large_label_view", "id")
+
         for (i in 0 until menuGroup.childCount) {
             val child = menuGroup.getChildAt(i)
+            child.minimumHeight = 0
+            child.setPadding(0, 0, 0, 0)
+            if (child is ViewGroup) {
+                child.clipChildren = false
+                child.clipToPadding = false
+            }
+            child.layoutParams?.let { clp ->
+                if (clp.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                    clp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                    child.layoutParams = clp
+                }
+            }
+
             val activeShape = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 10000f
@@ -1255,6 +1315,45 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                 addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
             }
             child.background = states
+
+            if (iconContId > 0) {
+                child.findViewById<View>(iconContId)?.let { ic ->
+                    val isSmallAvatar = ic.height in 1 until Utils.dipToPixels(30f) ||
+                        (ic.layoutParams?.height ?: 0) in 1 until Utils.dipToPixels(30f)
+                    val topM = Utils.dipToPixels(if (isSmallAvatar) 7f else 3f)
+                    (ic.layoutParams as? ViewGroup.MarginLayoutParams)?.let { ilp ->
+                        if (ilp.topMargin != topM || ilp.bottomMargin != 0) {
+                            ilp.topMargin = topM
+                            ilp.bottomMargin = 0
+                            ic.layoutParams = ilp
+                        }
+                    }
+                }
+            }
+            if (labelsGroupId > 0) {
+                child.findViewById<View>(labelsGroupId)?.let { lg ->
+                    if (lg.paddingTop != 0 || lg.paddingBottom != 0) {
+                        lg.setPadding(lg.paddingLeft, 0, lg.paddingRight, 0)
+                    }
+                    val botM = Utils.dipToPixels(6f)
+                    (lg.layoutParams as? ViewGroup.MarginLayoutParams)?.let { llp ->
+                        if (llp.bottomMargin != botM || llp.topMargin != 0) {
+                            llp.topMargin = 0
+                            llp.bottomMargin = botM
+                            lg.layoutParams = llp
+                        }
+                    }
+                }
+            }
+            for (lid in intArrayOf(smallLabelId, largeLabelId)) {
+                if (lid <= 0) continue
+                (child.findViewById<View>(lid) as? TextView)?.let { tv ->
+                    tv.includeFontPadding = false
+                    if (tv.paddingTop != 0 || tv.paddingBottom != 0) {
+                        tv.setPadding(tv.paddingLeft, 0, tv.paddingRight, 0)
+                    }
+                }
+            }
         }
     }
 
@@ -1432,8 +1531,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val isTr = Locale.getDefault().language.equals("tr", ignoreCase = true)
         val isStockCircle = style.stockIosWa
         val fgColor = if (light) 0xE6000000.toInt() else 0xF5FFFFFF.toInt()
-        val circleDiam = (if (bar.height > 0) bar.height else Utils.dipToPixels(60f))
-            .coerceIn(Utils.dipToPixels(48f), Utils.dipToPixels(72f))
+        val circleDiam = if (isStockCircle) stockDockHeightPx(style) else Utils.dipToPixels(60f)
         val pillH = if (isStockCircle) circleDiam else Utils.dipToPixels(36f)
         val pillRadius = pillH * 0.5f
 
@@ -1480,14 +1578,14 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             pill.setPadding(Utils.dipToPixels(15f), 0, Utils.dipToPixels(17f), 0)
         }
         pill.findViewWithTag<ImageView>("wp_fbb_search_icon")?.let { ic ->
-            val iconSz = Utils.dipToPixels(if (isStockCircle) 23f else 15f)
+            val iconSz = Utils.dipToPixels(if (isStockCircle) 22f else 15f)
             (ic.layoutParams as? LinearLayout.LayoutParams)?.let { ilp ->
                 ilp.width = iconSz
                 ilp.height = iconSz
                 ilp.marginEnd = if (isStockCircle) 0 else Utils.dipToPixels(7f)
                 ic.layoutParams = ilp
             }
-            ic.setImageDrawable(CompactSearchDrawable(fgColor))
+            ic.setImageDrawable(CompactSearchDrawable(fgColor, thin = isStockCircle))
         }
         pill.findViewWithTag<TextView>("wp_fbb_search_label")?.let { lbl ->
             lbl.setTextColor(fgColor)
@@ -1523,12 +1621,12 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         if (useLiquid) {
             if (pill.background !is GlassDrawable) {
                 val pillTint = if (isStockCircle) {
-                    if (light) 0xFFF2F4F8.toInt() else 0xFF282A2E.toInt()
+                    if (light) 0xFFF2F3F7.toInt() else 0xFF3A3C42.toInt()
                 } else {
                     barColor or (0xFF shl 24)
                 }
                 val pillOpacity = if (isStockCircle) {
-                    style.glassAlpha.coerceIn(45, 78)
+                    style.glassAlpha.coerceIn(74, 86)
                 } else if (style.liquid) {
                     14
                 } else {
@@ -1541,8 +1639,8 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                     tint = pillTint,
                     opacityPercent = pillOpacity,
                     light = light,
-                    edgeWidth = Utils.dipToPixels(1.25f).toFloat(),
-                    liquidMode = style.liquid,
+                    edgeWidth = Utils.dipToPixels(if (isStockCircle) 1.0f else 1.25f).toFloat(),
+                    liquidMode = style.liquid && !isStockCircle,
                     extraExclude = container,
                     fullPill = isStockCircle,
                     stockIosWa = isStockCircle,
@@ -1602,8 +1700,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val lp = pill.layoutParams as? FrameLayout.LayoutParams
         if (style.stockIosWa) {
             val sideMargin = Utils.dipToPixels(style.sideMarginDp.toFloat())
-            val diam = bar.height.takeIf { it > 0 }?.coerceIn(Utils.dipToPixels(48f), Utils.dipToPixels(72f))
-                ?: Utils.dipToPixels(60f)
+            val diam = stockDockHeightPx(style)
             val targetGravity = Gravity.BOTTOM or Gravity.END
             if (lp != null && (lp.width != diam || lp.height != diam || lp.gravity != targetGravity ||
                     abs(lp.bottomMargin - containerBottom) > 1 || abs(lp.rightMargin - sideMargin) > 1)
@@ -1710,7 +1807,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         runCatching { activity.onSearchRequested() }
     }
 
-    private class CompactSearchDrawable(color: Int) : Drawable() {
+    private class CompactSearchDrawable(color: Int, private val thin: Boolean = false) : Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
             style = Paint.Style.STROKE
@@ -1720,12 +1817,12 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             val w = bounds.width().toFloat()
             val h = bounds.height().toFloat()
             if (w <= 0f || h <= 0f) return
-            paint.strokeWidth = (w * 0.13f).coerceAtLeast(2.2f)
-            val r = w * 0.28f
-            val cx = bounds.left + w * 0.42f
-            val cy = bounds.top + h * 0.42f
+            paint.strokeWidth = (w * (if (thin) 0.085f else 0.13f)).coerceAtLeast(2.0f)
+            val r = w * (if (thin) 0.30f else 0.28f)
+            val cx = bounds.left + w * 0.43f
+            val cy = bounds.top + h * 0.43f
             canvas.drawCircle(cx, cy, r, paint)
-            val d = r * 0.72f
+            val d = r * 0.71f
             canvas.drawLine(cx + d, cy + d, bounds.left + w * 0.86f, bounds.top + h * 0.86f, paint)
         }
         override fun setAlpha(alpha: Int) { paint.alpha = alpha }
@@ -2703,7 +2800,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         private val rect = RectF()
         private val matrix = Matrix()
         private val backdropPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(if (liquidMode) 1.6f else 1.45f) })
+            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(if (stockIosWa) 1.1f else if (liquidMode) 1.6f else 1.45f) })
         }
         private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -2858,19 +2955,24 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             sheenPaint.shader = LinearGradient(
                 0f, rect.top, 0f, rect.bottom,
                 intArrayOf(
-                    Color.argb(if (stockIosWa) 36 else if (liquidMode) 82 else 70, 255, 255, 255),
+                    Color.argb(if (stockIosWa) 14 else if (liquidMode) 82 else 70, 255, 255, 255),
                     Color.argb(0, 255, 255, 255),
                 ),
                 floatArrayOf(0f, 0.55f), Shader.TileMode.CLAMP,
             )
-            edgePaint.shader = LinearGradient(
-                0f, rect.top, 0f, rect.bottom,
-                intArrayOf(
-                    Color.argb(if (stockIosWa) (if (light) 180 else 128) else (if (light) 135 else 170), 255, 255, 255),
-                    Color.argb(if (stockIosWa) (if (light) 70 else 66) else (if (light) 35 else 52), 255, 255, 255),
-                ),
-                null, Shader.TileMode.CLAMP,
-            )
+            if (stockIosWa) {
+                edgePaint.shader = null
+                edgePaint.color = if (light) Color.argb(46, 0, 0, 0) else Color.argb(76, 255, 255, 255)
+            } else {
+                edgePaint.shader = LinearGradient(
+                    0f, rect.top, 0f, rect.bottom,
+                    intArrayOf(
+                        Color.argb(if (light) 135 else 170, 255, 255, 255),
+                        Color.argb(if (light) 35 else 52, 255, 255, 255),
+                    ),
+                    null, Shader.TileMode.CLAMP,
+                )
+            }
         }
 
         override fun draw(canvas: Canvas) {

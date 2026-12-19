@@ -132,14 +132,14 @@ class FloatingBarPrefs(ctx: Context) {
             }
 
             "ios_stock" -> {
-                radius.value = 36
+                radius.value = 30
                 bottomMargin.value = 16
                 sideMargin.value = 12
-                padV.value = 3
-                padH.value = 4
+                padV.value = 0
+                padH.value = 0
                 indicator.value = "ios_stock"
                 glass.value = true
-                glassAlpha.value = 58
+                glassAlpha.value = 78
                 shadow.value = true
                 dockSearch.value = true
                 indicatorColor.value = 0
