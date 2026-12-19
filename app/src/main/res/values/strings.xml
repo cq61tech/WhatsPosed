@@ -683,8 +683,10 @@
     <string name="wpme_sync_bubble_sum">Automatically match the floating tools bubble to your Monet palette</string>
     <string name="wpme_restart_hint">Restart WhatsApp after changing Expressive settings to apply everything cleanly.</string>
     <string name="wpme_reset">Reset to defaults</string>
-    <string name="wpfb_preset_liquid">Liquid Glass</string>
+    <string name="wpfb_preset_liquid">iOS-like Dock (Liquid Glass)</string>
     <string name="wpfb_preset_liquid_sum">iOS 26 refracting liquid glass with draggable magnifying pill</string>
+    <string name="wpfb_preset_ios_stock">Stock iOS WA Dock</string>
+    <string name="wpfb_preset_ios_stock_sum">Stock iOS WhatsApp smoky glass dock with full-height active pill and circular search button</string>
     <string name="status_playback_controls">Status playback controls</string>
     <string name="status_playback_controls_sum">Add floating speed, ±5s seek, pause, and clean fullscreen toggle on statuses</string>
     <string name="liquid_glass_chat">Liquid Glass chat UI</string>
@@ -733,6 +735,9 @@
     <string name="ios27_opt_typography">iOS clean typography &amp; tight tracking</string>
     <string name="ios27_opt_contact_cards">Contact &amp; settings InsetGrouped glass cards</string>
     <string name="ios27_tweak_floating_bar">Fine-tune Liquid Glass bottom bar</string>
+    <string name="ios27_dock_style_label">Dock style</string>
+    <string name="ios27_dock_style_liquid">iOS-like dock</string>
+    <string name="ios27_dock_style_stock">Stock iOS WA dock</string>
     <string name="theme_tools_section_title">Bar, Colors &amp; Bubbles</string>
     <string name="theme_manual_colors_title">Manual Colors, Monet &amp; Bubbles</string>
     <string name="theme_ios27_conflict_note">iOS 27 automatically overrides Monet, manual accent colors &amp; custom toolbar so nothing clashes. Custom bubble colors remain supported.</string>

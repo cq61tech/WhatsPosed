@@ -78,6 +78,7 @@ class ThemesPrefs(ctx: Context) {
     val ios27HeaderSearch = BoolState(sp, "ios27_header_search", true)
     val ios27TranslucentHeader = BoolState(sp, "ios27_translucent_header", true)
     val ios27DockSearch = BoolState(sp, "fbb_dock_search", false)
+    val ios27DockPreset = TextState(sp, "fbb_preset", "liquid")
     val ios27HideExtraIcons = BoolState(sp, "ios27_hide_extra_icons", false)
     val ios27GlassChat = BoolState(sp, "liquid_glass_chat", true)
     val ios27GlassChatLegacy = BoolState(sp, "ios27_glass_chat", true)
@@ -172,6 +173,7 @@ class ThemesPrefs(ctx: Context) {
                 editor.putInt("fbb_icon_unselected", 0)
             }
             "ios27" -> {
+                val keepStock = sp.getString("fbb_preset", "liquid") == "ios_stock"
                 editor.putBoolean("skeuoui_enabled", false)
                 editor.putBoolean("miuix_enabled", false)
                 editor.putBoolean("me_enabled", false)
@@ -182,19 +184,33 @@ class ThemesPrefs(ctx: Context) {
                 editor.putBoolean("floatingmenu", true)
                 editor.putBoolean("floating_bottom_bar", true)
                 editor.putBoolean("fbb_dock_search", true)
-                editor.putString("fbb_preset", "liquid")
-                editor.putInt("floating_bottom_bar_radius", 34)
-                editor.putInt("fbb_bottom_margin", 18)
-                editor.putInt("fbb_side_margin", 14)
-                editor.putInt("fbb_pad_v", 4)
-                editor.putInt("fbb_pad_h", 6)
-                editor.putString("fbb_indicator", "oval")
-                editor.putBoolean("fbb_glass", true)
-                editor.putInt("fbb_glass_alpha", 22)
+                if (keepStock) {
+                    editor.putString("fbb_preset", "ios_stock")
+                    editor.putInt("floating_bottom_bar_radius", 36)
+                    editor.putInt("fbb_bottom_margin", 16)
+                    editor.putInt("fbb_side_margin", 12)
+                    editor.putInt("fbb_pad_v", 3)
+                    editor.putInt("fbb_pad_h", 4)
+                    editor.putString("fbb_indicator", "ios_stock")
+                    editor.putBoolean("fbb_glass", true)
+                    editor.putInt("fbb_glass_alpha", 58)
+                } else {
+                    editor.putString("fbb_preset", "liquid")
+                    editor.putInt("floating_bottom_bar_radius", 34)
+                    editor.putInt("fbb_bottom_margin", 18)
+                    editor.putInt("fbb_side_margin", 14)
+                    editor.putInt("fbb_pad_v", 4)
+                    editor.putInt("fbb_pad_h", 6)
+                    editor.putString("fbb_indicator", "oval")
+                    editor.putBoolean("fbb_glass", true)
+                    editor.putInt("fbb_glass_alpha", 22)
+                }
                 editor.putBoolean("fbb_shadow", true)
                 editor.putInt("fbb_indicator_color", 0)
                 editor.putInt("fbb_icon_selected", 0)
                 editor.putInt("fbb_icon_unselected", 0)
+                ios27DockPreset.value = if (keepStock) "ios_stock" else "liquid"
+                ios27DockSearch.value = true
             }
             else -> {
                 editor.putBoolean("skeuoui_enabled", false)
@@ -206,6 +222,42 @@ class ThemesPrefs(ctx: Context) {
                 editor.putString("fbb_preset", "classic")
             }
         }
+        editor.apply()
+    }
+
+    fun selectIos27DockStyle(styleId: String) {
+        val stock = styleId == "ios_stock"
+        ios27DockPreset.value = if (stock) "ios_stock" else "liquid"
+        val editor = sp.edit()
+        editor.putBoolean("floating_bottom_bar", true)
+        if (stock) {
+            editor.putString("fbb_preset", "ios_stock")
+            editor.putInt("floating_bottom_bar_radius", 36)
+            editor.putInt("fbb_bottom_margin", 16)
+            editor.putInt("fbb_side_margin", 12)
+            editor.putInt("fbb_pad_v", 3)
+            editor.putInt("fbb_pad_h", 4)
+            editor.putString("fbb_indicator", "ios_stock")
+            editor.putBoolean("fbb_glass", true)
+            editor.putInt("fbb_glass_alpha", 58)
+            editor.putBoolean("fbb_shadow", true)
+            editor.putBoolean("fbb_dock_search", true)
+            ios27DockSearch.value = true
+        } else {
+            editor.putString("fbb_preset", "liquid")
+            editor.putInt("floating_bottom_bar_radius", 34)
+            editor.putInt("fbb_bottom_margin", 18)
+            editor.putInt("fbb_side_margin", 14)
+            editor.putInt("fbb_pad_v", 4)
+            editor.putInt("fbb_pad_h", 6)
+            editor.putString("fbb_indicator", "oval")
+            editor.putBoolean("fbb_glass", true)
+            editor.putInt("fbb_glass_alpha", 22)
+            editor.putBoolean("fbb_shadow", true)
+        }
+        editor.putInt("fbb_indicator_color", 0)
+        editor.putInt("fbb_icon_selected", 0)
+        editor.putInt("fbb_icon_unselected", 0)
         editor.apply()
     }
 }
@@ -306,7 +358,7 @@ fun ThemesScreen(prefs: ThemesPrefs, onBack: () -> Unit) {
                 description = stringResource(R.string.theme_ios27_desc),
                 selected = current == "ios27",
                 onSelect = { prefs.selectTheme("ios27") },
-                preview = { Ios27MiniPreview() },
+                preview = { Ios27MiniPreview(prefs.ios27DockPreset.value == "ios_stock") },
                 footer = {
                     if (current == "ios27") {
                         Spacer(Modifier.height(10.dp))
@@ -491,7 +543,7 @@ private fun ThemePackCard(
 }
 
 @Composable
-private fun Ios27MiniPreview() {
+private fun Ios27MiniPreview(stockDock: Boolean = false) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -563,35 +615,55 @@ private fun Ios27MiniPreview() {
             }
 
             // Bottom Liquid Glass floating tab bar
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0x55FFFFFF), Color(0x28FFFFFF))
-                        )
-                    )
-                    .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (stockDock) {
+                                Brush.verticalGradient(listOf(Color(0xB82E3036), Color(0xB8202226)))
+                            } else {
+                                Brush.verticalGradient(listOf(Color(0x55FFFFFF), Color(0x28FFFFFF)))
+                            }
+                        )
+                        .border(1.dp, Color(if (stockDock) 0x52FFFFFF else 0x66FFFFFF), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(if (stockDock) 38.dp else 42.dp)
+                                .height(if (stockDock) 22.dp else 16.dp)
+                                .clip(CircleShape)
+                                .background(if (stockDock) Color(0xCC0D0E10) else Color(0x4D30D158))
+                        )
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0x88FFFFFF)))
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0x88FFFFFF)))
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0x88FFFFFF)))
+                    }
+                }
+                if (stockDock) {
                     Box(
                         modifier = Modifier
-                            .width(42.dp)
-                            .height(16.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0x4D30D158))
-                    )
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0x88FFFFFF)))
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0x88FFFFFF)))
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0x88FFFFFF)))
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xB8282A2E))
+                            .border(1.dp, Color(0x52FFFFFF), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(Modifier.size(10.dp).border(1.4.dp, Color.White, CircleShape))
+                    }
                 }
             }
         }
@@ -648,6 +720,45 @@ private fun Ios27OptionsPanel(prefs: ThemesPrefs, onOpenFloatingBar: () -> Unit)
                 color = cs.primary,
                 modifier = Modifier.padding(bottom = 4.dp)
             )
+            Text(
+                text = stringResource(R.string.ios27_dock_style_label),
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "liquid" to R.string.ios27_dock_style_liquid,
+                    "ios_stock" to R.string.ios27_dock_style_stock,
+                ).forEach { (id, lbl) ->
+                    val sel = if (id == "ios_stock") {
+                        prefs.ios27DockPreset.value == "ios_stock"
+                    } else {
+                        prefs.ios27DockPreset.value != "ios_stock"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (sel) cs.primaryContainer else cs.surfaceVariant.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, if (sel) cs.primary else cs.outlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { prefs.selectIos27DockStyle(id) }
+                    ) {
+                        Box(Modifier.padding(vertical = 8.dp, horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(lbl),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                color = if (sel) cs.onPrimaryContainer else cs.onSurface
+                            )
+                        }
+                    }
+                }
+            }
             ThemeToggleRow(
                 title = stringResource(R.string.ios27_opt_oled),
                 checked = prefs.ios27OledCanvas.value,

@@ -1,6 +1,10 @@
 package com.wmods.wppenhacer.ui.compose
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -100,96 +104,177 @@ private fun BarPreview(p: FloatingBarPrefs) {
     val bottom = p.bottomMargin.value.coerceAtMost(40).dp
     val side = p.sideMargin.value.coerceAtMost(40).dp
     val iconDp = if (p.iconSize.value > 0) p.iconSize.value else 24
-    val selectedColor = if (p.iconSelected.value != 0) Color(p.iconSelected.value) else cs.onSurface
-    val unselectedColor = if (p.iconUnselected.value != 0) Color(p.iconUnselected.value) else cs.onSurfaceVariant
-    val indicatorColor = if (p.indicatorColor.value != 0) Color(p.indicatorColor.value) else cs.secondaryContainer
-    val indicatorShape = if (p.indicator.value == "oval") CircleShape else RoundedCornerShape(16.dp)
+    val isStockIos = p.preset.value == "ios_stock"
+    val barShape = if (isStockIos) CircleShape else shape
+    val selectedColor = when {
+        p.iconSelected.value != 0 -> Color(p.iconSelected.value)
+        isStockIos -> if (dark) Color.White else Color.Black
+        else -> cs.onSurface
+    }
+    val unselectedColor = when {
+        p.iconUnselected.value != 0 -> Color(p.iconUnselected.value)
+        isStockIos -> if (dark) Color(0xD6E2E5EB) else Color(0xA61C1C1E)
+        else -> cs.onSurfaceVariant
+    }
+    val indicatorColor = when {
+        p.indicatorColor.value != 0 -> Color(p.indicatorColor.value)
+        isStockIos -> if (dark) Color(0xCC0D0E10) else Color(0x24000000)
+        else -> cs.secondaryContainer
+    }
+    val indicatorShape = if (p.indicator.value == "oval" || isStockIos) CircleShape else RoundedCornerShape(16.dp)
 
     Surface(shape = CardShape, color = cs.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(260.dp).clip(CardShape)) {
             val w = maxWidth
             val h = maxHeight
             MockBackdrop(Modifier.fillMaxSize())
-            Box(
+            Row(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(start = side, end = side, bottom = bottom)
-                    .shadow(
-                        if (p.shadow.value) 8.dp else 0.dp, shape,
-                        ambientColor = Color.Black.copy(alpha = 0.35f),
-                        spotColor = Color.Black.copy(alpha = 0.35f),
-                    )
-                    .clip(shape),
+                    .fillMaxWidth()
+                    .padding(start = side, end = side, bottom = bottom),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (p.glass.value) {
-                    MockBackdrop(
-                        Modifier
-                            .requiredSize(w, h)
-                            .align(Alignment.BottomCenter)
-                            .offset(y = bottom)
-                            .graphicsLayer { renderEffect = BlurEffect(28f, 28f, TileMode.Clamp) },
-                    )
-                    Box(
-                        Modifier.matchParentSize().background(
-                            cs.surface.copy(alpha = p.glassAlpha.value / 100f),
-                        ),
-                    )
-                    Box(
-                        Modifier.matchParentSize().background(
-                            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)),
-                        ),
-                    )
-                    Box(
-                        Modifier.matchParentSize().border(
-                            BorderStroke(
-                                1.2.dp,
-                                Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = if (dark) 0.55f else 0.8f), Color.White.copy(alpha = 0.12f)),
-                                ),
-                            ),
-                            shape,
-                        ),
-                    )
-                } else {
-                    Box(
-                        Modifier.matchParentSize()
-                            .background(cs.surfaceContainerHigh.copy(alpha = 0.92f))
-                            .border(BorderStroke(1.5.dp, cs.onSurface.copy(alpha = 0.22f)), shape),
-                    )
-                }
-                Row(
+                Box(
                     Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            horizontal = (6 + p.padH.value).dp,
-                            vertical = (6 + p.padV.value).dp,
-                        ),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .weight(1f)
+                        .shadow(
+                            if (p.shadow.value) 8.dp else 0.dp, barShape,
+                            ambientColor = Color.Black.copy(alpha = 0.35f),
+                            spotColor = Color.Black.copy(alpha = 0.35f),
+                        )
+                        .clip(barShape),
                 ) {
-                    previewTabs.forEachIndexed { i, tab ->
-                        val sel = i == 0
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                Modifier
-                                    .clip(indicatorShape)
-                                    .background(if (sel) indicatorColor else Color.Transparent)
-                                    .padding(horizontal = 18.dp, vertical = 6.dp),
-                            ) {
-                                Icon(
-                                    tab.icon, null, Modifier.size(iconDp.dp),
-                                    tint = if (sel) selectedColor else unselectedColor,
-                                )
+                    if (p.glass.value || isStockIos) {
+                        MockBackdrop(
+                            Modifier
+                                .requiredSize(w, h)
+                                .align(Alignment.BottomCenter)
+                                .offset(y = bottom)
+                                .graphicsLayer { renderEffect = BlurEffect(28f, 28f, TileMode.Clamp) },
+                        )
+                        Box(
+                            Modifier.matchParentSize().background(
+                                if (isStockIos) {
+                                    (if (dark) Color(0xFF282A2E) else Color(0xFFF2F4F8)).copy(alpha = (p.glassAlpha.value / 100f).coerceIn(0.45f, 0.78f))
+                                } else {
+                                    cs.surface.copy(alpha = p.glassAlpha.value / 100f)
+                                },
+                            ),
+                        )
+                        Box(
+                            Modifier.matchParentSize().background(
+                                Brush.verticalGradient(listOf(Color.White.copy(alpha = if (isStockIos) 0.14f else 0.28f), Color.Transparent)),
+                            ),
+                        )
+                        Box(
+                            Modifier.matchParentSize().border(
+                                BorderStroke(
+                                    1.2.dp,
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = if (dark) 0.48f else 0.8f),
+                                            Color.White.copy(alpha = if (isStockIos) 0.22f else 0.12f),
+                                        ),
+                                    ),
+                                ),
+                                barShape,
+                            ),
+                        )
+                    } else {
+                        Box(
+                            Modifier.matchParentSize()
+                                .background(cs.surfaceContainerHigh.copy(alpha = 0.92f))
+                                .border(BorderStroke(1.5.dp, cs.onSurface.copy(alpha = 0.22f)), barShape),
+                        )
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = (if (isStockIos) 4 else 6 + p.padH.value).dp,
+                                vertical = (if (isStockIos) 4 else 6 + p.padV.value).dp,
+                            ),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        previewTabs.forEachIndexed { i, tab ->
+                            val sel = i == 0
+                            if (isStockIos) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (sel) indicatorColor else Color.Transparent)
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(
+                                        tab.icon, null, Modifier.size(iconDp.coerceAtMost(22).dp),
+                                        tint = if (sel) selectedColor else unselectedColor,
+                                    )
+                                    if (!p.hideLabels.value) {
+                                        Text(
+                                            stringResource(tab.label),
+                                            fontSize = (if (p.textSize.value > 0) p.textSize.value else 10).sp,
+                                            maxLines = 1,
+                                            color = if (sel) selectedColor else unselectedColor,
+                                            modifier = Modifier.padding(top = (1 + p.labelGap.value).dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Box(
+                                        Modifier
+                                            .clip(indicatorShape)
+                                            .background(if (sel) indicatorColor else Color.Transparent)
+                                            .padding(horizontal = 18.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(
+                                            tab.icon, null, Modifier.size(iconDp.dp),
+                                            tint = if (sel) selectedColor else unselectedColor,
+                                        )
+                                    }
+                                    if (!p.hideLabels.value) {
+                                        Text(
+                                            stringResource(tab.label),
+                                            fontSize = (if (p.textSize.value > 0) p.textSize.value else 11).sp,
+                                            maxLines = 1,
+                                            color = if (sel) selectedColor else unselectedColor,
+                                            modifier = Modifier.padding(top = (2 + p.labelGap.value).dp),
+                                        )
+                                    }
+                                }
                             }
-                            if (!p.hideLabels.value) {
-                                Text(
-                                    stringResource(tab.label),
-                                    fontSize = (if (p.textSize.value > 0) p.textSize.value else 11).sp,
-                                    maxLines = 1,
-                                    color = if (sel) selectedColor else unselectedColor,
-                                    modifier = Modifier.padding(top = (2 + p.labelGap.value).dp),
-                                )
-                            }
+                        }
+                    }
+                }
+                if (isStockIos && p.dockSearch.value) {
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .shadow(if (p.shadow.value) 8.dp else 0.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background((if (dark) Color(0xFF282A2E) else Color(0xFFF2F4F8)).copy(alpha = (p.glassAlpha.value / 100f).coerceIn(0.45f, 0.78f)))
+                            .border(
+                                BorderStroke(
+                                    1.2.dp,
+                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.22f))),
+                                ),
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(Modifier.size(20.dp)) {
+                            val c = if (dark) Color.White else Color(0xFF1C1C1E)
+                            val sw = 2.dp.toPx()
+                            val r = size.width * 0.30f
+                            val cx = size.width * 0.43f
+                            val cy = size.height * 0.43f
+                            drawCircle(c, radius = r, center = Offset(cx, cy), style = Stroke(width = sw))
+                            val d = r * 0.72f
+                            drawLine(c, Offset(cx + d, cy + d), Offset(size.width * 0.86f, size.height * 0.86f), sw, StrokeCap.Round)
                         }
                     }
                 }
@@ -371,6 +456,11 @@ fun FloatingBarScreen(prefs: FloatingBarPrefs, onBack: () -> Unit) {
                 stringResource(R.string.wpfb_preset_liquid),
                 stringResource(R.string.wpfb_preset_liquid_sum),
             ) { prefs.applyPreset("liquid") }
+            PresetRow(
+                prefs.preset.value == "ios_stock",
+                stringResource(R.string.wpfb_preset_ios_stock),
+                stringResource(R.string.wpfb_preset_ios_stock_sum),
+            ) { prefs.applyPreset("ios_stock") }
             PresetRow(
                 prefs.preset.value == "material_pill",
                 stringResource(R.string.wpfb_preset_material_pill),

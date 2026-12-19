@@ -89,6 +89,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val labelGapDp: Int,
         val glass: Boolean,
         val liquid: Boolean,
+        val stockIosWa: Boolean,
         val materialPill: Boolean,
         val miuix: Boolean,
         val skeuoDock: Boolean,
@@ -104,7 +105,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             for (v in intArrayOf(
                 iconSizeDp, if (ovalIndicator) 1 else 0, indicatorColor, selectedColor,
                 unselectedColor, if (hideLabels) 1 else 0, textSizeSp, labelGapDp,
-                if (liquid) 1 else 0, if (materialPill) 1 else 0, if (miuix) 1 else 0, if (skeuoDock) 1 else 0, if (skeuoMetal) 1 else 0,
+                if (liquid) 1 else 0, if (stockIosWa) 1 else 0, if (materialPill) 1 else 0, if (miuix) 1 else 0, if (skeuoDock) 1 else 0, if (skeuoMetal) 1 else 0,
             )) h = 31 * h + v
             return h
         }
@@ -132,7 +133,8 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
 
     private fun readStyle(): Style {
         val preset = xprefs.getString("fbb_preset", "classic") ?: "classic"
-        val isLiquid = preset == "liquid"
+        val isStockIosWa = preset == "ios_stock"
+        val isLiquid = preset == "liquid" || isStockIosWa
         val isMaterialPill = preset == "material_pill"
         val isMiuix = preset == "miuix"
         val isSkeuo = preset == "skeuoui"
@@ -144,7 +146,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             padVDp = xprefs.getInt("fbb_pad_v", 0),
             padHDp = xprefs.getInt("fbb_pad_h", 0),
             iconSizeDp = xprefs.getInt("fbb_icon_size", 0),
-            ovalIndicator = isLiquid || (!isMaterialPill && !isMiuix && !isSkeuo && xprefs.getString("fbb_indicator", "default") == "oval"),
+            ovalIndicator = (preset == "liquid") || (!isStockIosWa && !isMaterialPill && !isMiuix && !isSkeuo && xprefs.getString("fbb_indicator", "default") == "oval"),
             indicatorColor = xprefs.getInt("fbb_indicator_color", 0),
             selectedColor = xprefs.getInt("fbb_icon_selected", 0),
             unselectedColor = xprefs.getInt("fbb_icon_unselected", 0),
@@ -153,11 +155,12 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             labelGapDp = xprefs.getInt("fbb_label_gap", 0),
             glass = isLiquid || isMiuix || (!isMaterialPill && !isSkeuo && xprefs.getBoolean("fbb_glass", false)),
             liquid = isLiquid,
+            stockIosWa = isStockIosWa,
             materialPill = isMaterialPill,
             miuix = isMiuix,
             skeuoDock = isSkeuo,
             skeuoMetal = skeuoMetal,
-            glassAlpha = xprefs.getInt("fbb_glass_alpha", if (isLiquid) 22 else if (isMiuix) 28 else 35),
+            glassAlpha = xprefs.getInt("fbb_glass_alpha", if (isStockIosWa) 58 else if (preset == "liquid") 22 else if (isMiuix) 28 else 35),
             shadow = xprefs.getBoolean("fbb_shadow", true),
             hideOnScroll = xprefs.getBoolean("fbb_hide_scroll", false),
             fade = xprefs.getString("fbb_hide_mode", "slide") == "fade",
@@ -375,10 +378,23 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             }
         } else if (style.glass) {
             if (bar.background !is GlassDrawable) {
+                val glassTint = if (style.stockIosWa) {
+                    if (light) 0xFFF2F4F8.toInt() else 0xFF282A2E.toInt()
+                } else {
+                    barColor or (0xFF shl 24)
+                }
+                val glassOpacity = if (style.stockIosWa) style.glassAlpha.coerceIn(45, 78) else style.glassAlpha
                 val glass = GlassDrawable(
-                    container, bar, radius, barColor or (0xFF shl 24),
-                    style.glassAlpha, light, Utils.dipToPixels(if (style.liquid) 1.35f else 1.2f).toFloat(),
-                    style.liquid,
+                    container = container,
+                    bar = bar,
+                    radius = radius,
+                    tint = glassTint,
+                    opacityPercent = glassOpacity,
+                    light = light,
+                    edgeWidth = Utils.dipToPixels(if (style.stockIosWa) 1.25f else if (style.liquid) 1.35f else 1.2f).toFloat(),
+                    liquidMode = style.liquid,
+                    fullPill = style.stockIosWa,
+                    stockIosWa = style.stockIosWa,
                 )
                 bar.background = glass
                 glassDrawables[bar] = glass
@@ -407,15 +423,20 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         bar.elevation = if (style.shadow) Utils.dipToPixels(ELEVATION_DP).toFloat() else 0f
 
         val sideMargin = Utils.dipToPixels(style.sideMarginDp.toFloat())
+        val isHomeAct = findActivity(bar.context)?.javaClass?.simpleName?.contains("HomeActivity", ignoreCase = true) == true
+        val splitSearch = style.stockIosWa && style.dockSearch && isHomeAct
+        val searchDiam = (if (bar.height > 0) bar.height else Utils.dipToPixels(60f))
+            .coerceIn(Utils.dipToPixels(48f), Utils.dipToPixels(72f))
+        val targetRightMargin = if (splitSearch) sideMargin + searchDiam + Utils.dipToPixels(10f) else sideMargin
         val params = bar.layoutParams as? ViewGroup.MarginLayoutParams
         if (params != null && (params.width != ViewGroup.LayoutParams.MATCH_PARENT
                 || params.height != ViewGroup.LayoutParams.WRAP_CONTENT
                 || params.leftMargin != sideMargin || params.topMargin != 0
-                || params.rightMargin != sideMargin || params.bottomMargin != 0)
+                || params.rightMargin != targetRightMargin || params.bottomMargin != 0)
         ) {
             params.width = ViewGroup.LayoutParams.MATCH_PARENT
             params.height = ViewGroup.LayoutParams.WRAP_CONTENT
-            params.setMargins(sideMargin, 0, sideMargin, 0)
+            params.setMargins(sideMargin, 0, targetRightMargin, 0)
             bar.layoutParams = params
         }
 
@@ -641,10 +662,12 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             }
         } else 0
         val autoSelected = mp?.activeFg ?: if (miuixAccent != 0) miuixAccent else if (light) Color.BLACK else Color.WHITE
-        val autoUnselected = mp?.inactiveFg ?: if (style.miuix) {
+        val autoUnselected = mp?.inactiveFg ?: if (style.stockIosWa) {
+            if (light) 0xA81C1C1E.toInt() else 0xDCE5E7EC.toInt()
+        } else if (style.miuix) {
             if (light) 0xB822262E.toInt() else 0xC8E4E9F2.toInt()
         } else ((autoSelected and 0x00FFFFFF) or (0x99 shl 24))
-        val customColors = mp != null || style.miuix || style.selectedColor != 0 || style.unselectedColor != 0
+        val customColors = mp != null || style.miuix || style.stockIosWa || style.selectedColor != 0 || style.unselectedColor != 0
         val selected = mp?.activeFg ?: if (style.selectedColor != 0) style.selectedColor else autoSelected
         val unselected = mp?.inactiveFg ?: if (style.unselectedColor != 0) style.unselectedColor else autoUnselected
         val csl = tintList(selected, unselected)
@@ -667,6 +690,9 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         } else if (style.skeuoDock) {
             callApi(bar, "setItemActiveIndicatorEnabled", Boolean::class.javaPrimitiveType!!, false)
             applySkeuoDockTabs(bar)
+        } else if (style.stockIosWa) {
+            callApi(bar, "setItemActiveIndicatorEnabled", Boolean::class.javaPrimitiveType!!, false)
+            applyStockIosTabs(bar, light, style)
         } else if (style.miuix) {
             callApi(bar, "setItemActiveIndicatorEnabled", Boolean::class.javaPrimitiveType!!, false)
             applyMiuixPillTabs(bar, light, style)
@@ -699,12 +725,17 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                         if (style.hideLabels && !apiLabels && v.visibility != View.GONE) {
                             v.visibility = View.GONE
                         }
-                        if (style.textSizeSp > 0) {
+                        val targetSp = when {
+                            style.textSizeSp > 0 -> style.textSizeSp.toFloat()
+                            style.stockIosWa -> 10.5f
+                            else -> 0f
+                        }
+                        if (targetSp > 0f) {
                             val px = TypedValue.applyDimension(
-                                TypedValue.COMPLEX_UNIT_SP, style.textSizeSp.toFloat(), metrics,
+                                TypedValue.COMPLEX_UNIT_SP, targetSp, metrics,
                             )
                             if (abs(v.textSize - px) > 1f) {
-                                v.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.textSizeSp.toFloat())
+                                v.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSp)
                             }
                         }
                         val gap = Utils.dipToPixels(style.labelGapDp.toFloat()).toFloat()
@@ -1195,8 +1226,40 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         }
     }
 
+    private fun applyStockIosTabs(bar: ViewGroup, light: Boolean, style: Style) {
+        val menuGroup = if (bar.childCount == 1 && bar.getChildAt(0) is ViewGroup) {
+            bar.getChildAt(0) as ViewGroup
+        } else {
+            bar
+        }
+        val fill = if (style.indicatorColor != 0) {
+            style.indicatorColor
+        } else if (light) {
+            0x24000000
+        } else {
+            0xCC0D0E10.toInt()
+        }
+        val insetH = Utils.dipToPixels(2f)
+        val insetV = Utils.dipToPixels(2f)
+        for (i in 0 until menuGroup.childCount) {
+            val child = menuGroup.getChildAt(i)
+            val activeShape = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10000f
+                setColor(fill)
+            }
+            val activeInset = InsetDrawable(activeShape, insetH, insetV, insetH, insetV)
+            val states = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_selected), activeInset)
+                addState(intArrayOf(android.R.attr.state_checked), activeInset)
+                addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
+            }
+            child.background = states
+        }
+    }
+
     private fun styleIndicator(view: View, style: Style, light: Boolean) {
-        if (style.materialPill || style.miuix || style.skeuoDock) {
+        if (style.materialPill || style.miuix || style.skeuoDock || style.stockIosWa) {
             view.background = null
             view.alpha = 0f
             return
@@ -1367,8 +1430,11 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         val barColor = barColors.getOrPut(bar) { resolveBarColor(bar) }
         val light = isLightColor(barColor)
         val isTr = Locale.getDefault().language.equals("tr", ignoreCase = true)
-        val fgColor = if (light) 0xE6000000.toInt() else 0xF2FFFFFF.toInt()
-        val pillH = Utils.dipToPixels(36f)
+        val isStockCircle = style.stockIosWa
+        val fgColor = if (light) 0xE6000000.toInt() else 0xF5FFFFFF.toInt()
+        val circleDiam = (if (bar.height > 0) bar.height else Utils.dipToPixels(60f))
+            .coerceIn(Utils.dipToPixels(48f), Utils.dipToPixels(72f))
+        val pillH = if (isStockCircle) circleDiam else Utils.dipToPixels(36f)
         val pillRadius = pillH * 0.5f
 
         val pill = dockSearchPills[bar] ?: LinearLayout(activity).apply {
@@ -1377,17 +1443,16 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             gravity = Gravity.CENTER
             isClickable = true
             isFocusable = true
-            setPadding(Utils.dipToPixels(15f), 0, Utils.dipToPixels(17f), 0)
 
             val icon = ImageView(activity).apply {
                 tag = "wp_fbb_search_icon"
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
-            val iconSz = Utils.dipToPixels(15f)
+            val iconSz = Utils.dipToPixels(if (isStockCircle) 23f else 15f)
             addView(
                 icon,
                 LinearLayout.LayoutParams(iconSz, iconSz).apply {
-                    marginEnd = Utils.dipToPixels(7f)
+                    marginEnd = if (isStockCircle) 0 else Utils.dipToPixels(7f)
                 }
             )
             val label = TextView(activity).apply {
@@ -1409,34 +1474,78 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             dockSearchPills[bar] = it
         }
 
+        if (isStockCircle) {
+            pill.setPadding(0, 0, 0, 0)
+        } else {
+            pill.setPadding(Utils.dipToPixels(15f), 0, Utils.dipToPixels(17f), 0)
+        }
+        pill.findViewWithTag<ImageView>("wp_fbb_search_icon")?.let { ic ->
+            val iconSz = Utils.dipToPixels(if (isStockCircle) 23f else 15f)
+            (ic.layoutParams as? LinearLayout.LayoutParams)?.let { ilp ->
+                ilp.width = iconSz
+                ilp.height = iconSz
+                ilp.marginEnd = if (isStockCircle) 0 else Utils.dipToPixels(7f)
+                ic.layoutParams = ilp
+            }
+            ic.setImageDrawable(CompactSearchDrawable(fgColor))
+        }
+        pill.findViewWithTag<TextView>("wp_fbb_search_label")?.let { lbl ->
+            lbl.setTextColor(fgColor)
+            lbl.visibility = if (isStockCircle) View.GONE else View.VISIBLE
+        }
+
         if (pill.parent !== rootView) {
             (pill.parent as? ViewGroup)?.removeView(pill)
-            val lp = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                pillH,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply {
-                bottomMargin = navigationBarInset(rootView) + Utils.dipToPixels(style.bottomMarginDp.toFloat() + 72f)
+            val sideMargin = Utils.dipToPixels(style.sideMarginDp.toFloat())
+            val lp = if (isStockCircle) {
+                FrameLayout.LayoutParams(
+                    circleDiam,
+                    circleDiam,
+                    Gravity.BOTTOM or Gravity.END
+                ).apply {
+                    marginEnd = sideMargin
+                    rightMargin = sideMargin
+                    bottomMargin = navigationBarInset(rootView) + Utils.dipToPixels(style.bottomMarginDp.toFloat())
+                }
+            } else {
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    pillH,
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                ).apply {
+                    bottomMargin = navigationBarInset(rootView) + Utils.dipToPixels(style.bottomMarginDp.toFloat() + 72f)
+                }
             }
             rootView.addView(pill, lp)
         }
 
-        pill.findViewWithTag<ImageView>("wp_fbb_search_icon")?.setImageDrawable(CompactSearchDrawable(fgColor))
-        pill.findViewWithTag<TextView>("wp_fbb_search_label")?.setTextColor(fgColor)
-
         val useLiquid = style.liquid || style.glass
         if (useLiquid) {
             if (pill.background !is GlassDrawable) {
+                val pillTint = if (isStockCircle) {
+                    if (light) 0xFFF2F4F8.toInt() else 0xFF282A2E.toInt()
+                } else {
+                    barColor or (0xFF shl 24)
+                }
+                val pillOpacity = if (isStockCircle) {
+                    style.glassAlpha.coerceIn(45, 78)
+                } else if (style.liquid) {
+                    14
+                } else {
+                    style.glassAlpha.coerceAtMost(24)
+                }
                 val glass = GlassDrawable(
                     container = pill,
                     bar = pill,
                     radius = pillRadius,
-                    tint = barColor or (0xFF shl 24),
-                    opacityPercent = if (style.liquid) 14 else style.glassAlpha.coerceAtMost(24),
+                    tint = pillTint,
+                    opacityPercent = pillOpacity,
                     light = light,
                     edgeWidth = Utils.dipToPixels(1.25f).toFloat(),
                     liquidMode = style.liquid,
                     extraExclude = container,
+                    fullPill = isStockCircle,
+                    stockIosWa = isStockCircle,
                 )
                 pill.background = glass
                 dockSearchGlasses[bar] = glass
@@ -1487,13 +1596,38 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         }
         if (pill.visibility != View.VISIBLE) pill.visibility = View.VISIBLE
 
+        val style = styleOf(bar)
         val containerBottom = (container.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin
             ?: navigationBarInset(rootView)
-        val desiredBottom = containerBottom + container.height.coerceAtLeast(bar.height) + Utils.dipToPixels(10f)
         val lp = pill.layoutParams as? FrameLayout.LayoutParams
-        if (lp != null && abs(lp.bottomMargin - desiredBottom) > 1) {
-            lp.bottomMargin = desiredBottom
-            pill.layoutParams = lp
+        if (style.stockIosWa) {
+            val sideMargin = Utils.dipToPixels(style.sideMarginDp.toFloat())
+            val diam = bar.height.takeIf { it > 0 }?.coerceIn(Utils.dipToPixels(48f), Utils.dipToPixels(72f))
+                ?: Utils.dipToPixels(60f)
+            val targetGravity = Gravity.BOTTOM or Gravity.END
+            if (lp != null && (lp.width != diam || lp.height != diam || lp.gravity != targetGravity ||
+                    abs(lp.bottomMargin - containerBottom) > 1 || abs(lp.rightMargin - sideMargin) > 1)
+            ) {
+                lp.width = diam
+                lp.height = diam
+                lp.gravity = targetGravity
+                lp.rightMargin = sideMargin
+                lp.marginEnd = sideMargin
+                lp.bottomMargin = containerBottom
+                pill.layoutParams = lp
+            }
+            val barLp = bar.layoutParams as? ViewGroup.MarginLayoutParams
+            val targetBarRight = sideMargin + diam + Utils.dipToPixels(10f)
+            if (barLp != null && abs(barLp.rightMargin - targetBarRight) > 1) {
+                barLp.rightMargin = targetBarRight
+                bar.layoutParams = barLp
+            }
+        } else {
+            val desiredBottom = containerBottom + container.height.coerceAtLeast(bar.height) + Utils.dipToPixels(10f)
+            if (lp != null && abs(lp.bottomMargin - desiredBottom) > 1) {
+                lp.bottomMargin = desiredBottom
+                pill.layoutParams = lp
+            }
         }
         if (pill.translationY != container.translationY) {
             pill.translationY = container.translationY
@@ -2561,6 +2695,8 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
         private val edgeWidth: Float,
         private val liquidMode: Boolean = false,
         private val extraExclude: View? = null,
+        private val fullPill: Boolean = false,
+        private val stockIosWa: Boolean = false,
     ) : Drawable() {
 
         private val density = bar.resources.displayMetrics.density
@@ -2712,13 +2848,17 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             }
         }
 
+        private fun effectiveRadius(w: Float, h: Float): Float {
+            return if (fullPill) min(w, h) * 0.5f else radius
+        }
+
         override fun onBoundsChange(bounds: Rect) {
             super.onBoundsChange(bounds)
             rect.set(bounds)
             sheenPaint.shader = LinearGradient(
                 0f, rect.top, 0f, rect.bottom,
                 intArrayOf(
-                    Color.argb(if (liquidMode) 82 else 70, 255, 255, 255),
+                    Color.argb(if (stockIosWa) 36 else if (liquidMode) 82 else 70, 255, 255, 255),
                     Color.argb(0, 255, 255, 255),
                 ),
                 floatArrayOf(0f, 0.55f), Shader.TileMode.CLAMP,
@@ -2726,8 +2866,8 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             edgePaint.shader = LinearGradient(
                 0f, rect.top, 0f, rect.bottom,
                 intArrayOf(
-                    Color.argb(if (light) 135 else 170, 255, 255, 255),
-                    Color.argb(if (light) 35 else 52, 255, 255, 255),
+                    Color.argb(if (stockIosWa) (if (light) 180 else 128) else (if (light) 135 else 170), 255, 255, 255),
+                    Color.argb(if (stockIosWa) (if (light) 70 else 66) else (if (light) 35 else 52), 255, 255, 255),
                 ),
                 null, Shader.TileMode.CLAMP,
             )
@@ -2735,6 +2875,7 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
 
         override fun draw(canvas: Canvas) {
             if (rect.isEmpty) rect.set(bounds)
+            val r = effectiveRadius(rect.width(), rect.height())
             val bmp = shown
             val sh = shader
             val useAgsl = canvas.isHardwareAccelerated &&
@@ -2751,29 +2892,30 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
                         shader = dockShader!!,
                         content = sh,
                         rect = rect,
-                        radius = radius,
+                        radius = r,
                         density = density,
                         dark = !light,
                     )
                 } else {
                     backdropPaint.shader = sh
                 }
-                canvas.drawRoundRect(rect, radius, radius, backdropPaint)
+                canvas.drawRoundRect(rect, r, r, backdropPaint)
             }
             tintPaint.color = (tint and 0x00FFFFFF) or ((opacityPercent.coerceIn(0, 100) * 255 / 100) shl 24)
-            canvas.drawRoundRect(rect, radius, radius, tintPaint)
+            canvas.drawRoundRect(rect, r, r, tintPaint)
             if (!useAgsl) {
-                canvas.drawRoundRect(rect, radius, radius, sheenPaint)
+                canvas.drawRoundRect(rect, r, r, sheenPaint)
             }
             val inset = edgeWidth / 2f
             canvas.drawRoundRect(
                 rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset,
-                radius, radius, edgePaint,
+                r, r, edgePaint,
             )
         }
 
         override fun getOutline(outline: Outline) {
-            outline.setRoundRect(bounds, radius)
+            val r = effectiveRadius(bounds.width().toFloat(), bounds.height().toFloat())
+            outline.setRoundRect(bounds, r)
             outline.alpha = 0.45f
         }
 
