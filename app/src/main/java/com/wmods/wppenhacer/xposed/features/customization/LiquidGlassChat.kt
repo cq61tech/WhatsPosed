@@ -1327,6 +1327,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
         var tz = 0f; var vtz = 0f; var targetTz = 0f
 
         var dragging = false
+        var gentle = false
         private var running = false
         private var lastNanos = 0L
 
@@ -1340,6 +1341,8 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
 
         fun resetImmediate() {
             running = false
+            dragging = false
+            gentle = false
             Choreographer.getInstance().removeFrameCallback(this)
             tx = 0f; vtx = 0f; targetTx = 0f
             ty = 0f; vty = 0f; targetTy = 0f
@@ -1352,8 +1355,28 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             applyToView()
         }
 
+        fun releaseGentle() {
+            dragging = false
+            gentle = true
+            targetTx = 0f; targetTy = 0f
+            targetSx = 1f; targetSy = 1f
+            targetRot = 0f; targetRx = 0f; targetRy = 0f
+            targetTz = 0f
+            if (!running) {
+                if (tx != 0f || ty != 0f || sx != 1f || sy != 1f || rot != 0f || rx != 0f || ry != 0f || tz != 0f) {
+                    resetImmediate()
+                }
+                return
+            }
+            vtx *= 0.2f; vty *= 0.2f
+            vsx *= 0.2f; vsy *= 0.2f
+            vrot *= 0.2f; vrx *= 0.2f; vry *= 0.2f; vtz *= 0.2f
+            ensureRunning()
+        }
+
         fun releaseBouncy(pullRatio: Float, dirX: Float, releaseVx: Float, releaseVy: Float) {
             dragging = false
+            gentle = false
             targetTx = 0f; targetTy = 0f
             targetSx = 1f; targetSy = 1f
             targetRot = 0f; targetRx = 0f; targetRy = 0f
@@ -1406,11 +1429,23 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
             val relCTilt = 32f * (0.12f.pow(bNorm))
 
             val kPos = if (dragging) 410f else 390f
-            val cPos = if (dragging) 27f else relCPos
+            val cPos = when {
+                dragging -> 27f
+                gentle -> 40f
+                else -> relCPos
+            }
             val kScale = if (dragging) 380f else 440f
-            val cScale = if (dragging) 24f else relCScale
+            val cScale = when {
+                dragging -> 24f
+                gentle -> 42f
+                else -> relCScale
+            }
             val kTilt = if (dragging) 340f else 360f
-            val cTilt = if (dragging) 22f else relCTilt
+            val cTilt = when {
+                dragging -> 22f
+                gentle -> 38f
+                else -> relCTilt
+            }
 
             repeat(2) {
                 stepAxis(tx, vtx, targetTx, kPos, cPos, subDt).let { tx = it.first; vtx = it.second }
@@ -1542,21 +1577,16 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     target.pivotX = ev.x.coerceIn(0f, target.width.toFloat().coerceAtLeast(1f))
                     target.pivotY = ev.y.coerceIn(0f, target.height.toFloat().coerceAtLeast(1f))
 
-                    val pressJelly = 0.028f * cfg.jellyScale
-                    spring.dragging = true
-                    spring.targetSx = 1f - pressJelly
-                    spring.targetSy = 1f + pressJelly * 0.7f
-                    spring.targetTz = liftZ * 0.25f
-                    spring.ensureRunning()
-
                     cancelTimer()
                     val r = Runnable {
                         if (active && !gelLocked) {
                             gelReady = true
-                            val readyJelly = 0.038f * cfg.jellyScale
+                            val readyJelly = 0.032f * cfg.jellyScale
+                            spring.gentle = false
+                            spring.dragging = true
                             spring.targetSx = 1f + readyJelly
                             spring.targetSy = 1f - readyJelly * 0.85f
-                            spring.targetTz = liftZ * 0.55f
+                            spring.targetTz = liftZ * 0.50f
                             spring.ensureRunning()
                         }
                     }
@@ -1582,20 +1612,20 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     val elapsed = now - downMs
 
                     if (!gelLocked) {
-                        if (!gelReady && elapsed < cfg.holdDelayMs + 10L && dx > quickSwipeThreshold && dx > abs(dy) * 1.7f) {
+                        if (!gelReady && abs(dy) > touchSlop * 0.65f && abs(dy) > abs(dx) * 1.15f) {
                             active = false
                             cancelTimer()
-                            spring.releaseBouncy(0.22f, dx, 0f, 0f)
+                            spring.releaseGentle()
                             return@setOnTouchListener false
                         }
-                        if (!gelReady && abs(dy) > quickSwipeThreshold && abs(dy) > abs(dx) * 1.6f) {
+                        if (!gelReady && elapsed < cfg.holdDelayMs + 10L && dx > min(quickSwipeThreshold, touchSlop * 1.4f) && dx > abs(dy) * 1.4f) {
                             active = false
                             cancelTimer()
-                            spring.releaseBouncy(0.16f, 0f, 0f, 0f)
+                            spring.releaseGentle()
                             return@setOnTouchListener false
                         }
-                        val engagePull = (gelReady && dist > touchSlop * 0.35f) ||
-                            (dx < -touchSlop * 0.85f && abs(dx) > abs(dy))
+                        val engagePull = (gelReady && dist > touchSlop * 0.4f) ||
+                            (dx < -touchSlop * 1.15f && abs(dx) > abs(dy) * 1.35f)
                         if (engagePull) {
                             gelLocked = true
                             cancelTimer()
@@ -1617,6 +1647,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                         val stretchX = (1f + deform).coerceIn(0.82f, 1.24f)
                         val stretchY = (1f / stretchX).coerceIn(0.80f, 1.22f)
 
+                        spring.gentle = false
                         spring.dragging = true
                         spring.targetTx = tx
                         spring.targetTy = ty
@@ -1634,7 +1665,7 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                     }
                     false
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
                     val wasLocked = gelLocked
                     active = false
                     gelReady = false
@@ -1648,9 +1679,21 @@ class LiquidGlassChat(loader: ClassLoader, preferences: SharedPreferences) :
                         spring.releaseBouncy(lastPull.coerceAtLeast(0.45f), lastDx, velX, velY)
                         return@setOnTouchListener true
                     } else {
-                        spring.releaseBouncy(0.28f, lastDx, 0f, 0f)
+                        spring.releaseGentle()
                         false
                     }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    val wasLocked = gelLocked
+                    active = false
+                    gelReady = false
+                    gelLocked = false
+                    cancelTimer()
+                    if (wasLocked) {
+                        target.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    spring.releaseGentle()
+                    false
                 }
                 else -> false
             }

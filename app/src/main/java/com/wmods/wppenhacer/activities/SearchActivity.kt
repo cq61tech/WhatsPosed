@@ -92,6 +92,8 @@ class SearchActivity : BaseActivity(), SearchAdapter.OnFeatureClickListener {
                     startActivity(Intent(this, ThemesActivity::class.java))
                 feature.parentKey == "floating_bar" ->
                     startActivity(Intent(this, FloatingBarActivity::class.java))
+                feature.parentKey == "elastic_messages" || feature.key == "elastic_messages_editor" ->
+                    startActivity(Intent(this, ElasticMessagesActivity::class.java))
             }
             finish()
             return

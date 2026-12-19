@@ -72,6 +72,12 @@ object FeatureCatalog {
             "search", "ara", "arama", "dock", "liquid glass", "pill", "hap", "ios27"
         )
         add(
+            catalog, context, "elastic_messages_editor", R.string.elastic_message_press,
+            R.string.elastic_message_press_sum, SearchableFeature.Category.CUSTOMIZATION,
+            SearchableFeature.FragmentType.ACTIVITY, "elastic_messages",
+            "elastic", "esnek", "esneyen", "akışkan", "jöle", "jelly", "bounce", "bouncy", "zıplama", "yay", "stretch", "mesaj", "message", "tilt", "3d"
+        )
+        add(
             catalog, context, "ios27_translucent_header", R.string.ios27_opt_translucent_header,
             R.string.theme_ios27_title, SearchableFeature.Category.CUSTOMIZATION,
             SearchableFeature.FragmentType.ACTIVITY, "themes_center",
