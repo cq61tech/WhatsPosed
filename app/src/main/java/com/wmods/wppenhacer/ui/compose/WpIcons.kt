@@ -150,6 +150,15 @@ object WpIcons {
         }
     }
 
+    val Users: ImageVector by lazy {
+        icon("Users") {
+            polygon(circle(9.5f, 8.5f, 3.2f))
+            polygon(3f to 19.5f, 3f to 17.2f, 4.5f to 15f, 6.8f to 13.6f, 12.2f to 13.6f, 14.5f to 15f, 16f to 17.2f, 16f to 19.5f)
+            polygon(circle(16.5f, 9.2f, 2.5f))
+            polygon(15.2f to 13.8f, 18.2f to 13.8f, 20.2f to 15f, 21.2f to 17f, 21.2f to 19.5f, 17.2f to 19.5f, 17.2f to 17f, 15.6f to 14.8f)
+        }
+    }
+
     private fun icon(name: String, block: PathBuilder.() -> Unit): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
             path(fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd, pathBuilder = block)

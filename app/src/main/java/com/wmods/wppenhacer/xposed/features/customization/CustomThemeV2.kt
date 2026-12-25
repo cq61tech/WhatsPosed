@@ -703,8 +703,6 @@ class CustomThemeV2(loader: ClassLoader, preferences: SharedPreferences) :
 
     private fun injectWallpaper(view: View?) {
         val content = view as ViewGroup
-        val rootView = content.getChildAt(0) as ViewGroup
-
         val header = content.findViewById<ViewGroup>(Utils.getID("header", "id"))
         header.background = null
         header.backgroundTintList = null
@@ -729,8 +727,7 @@ class CustomThemeV2(loader: ClassLoader, preferences: SharedPreferences) :
         toolbar.background = null
         toolbar.backgroundTintList = null
         replaceColors(toolbar, toolbarAlpha)
-        val frameLayout = WallpaperView(rootView.context, xprefs, properties!!)
-        rootView.addView(frameLayout, 0)
+        content.addView(WallpaperView(content.context, xprefs, properties!!), 0)
     }
 
     private fun injectMiuixWallpaper(view: View?) {

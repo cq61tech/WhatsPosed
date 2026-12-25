@@ -28,6 +28,7 @@ import com.highcapable.yukihookapi.extension.kavaref.hook
 import com.highcapable.yukihookapi.hook.param.HookParam
 import com.wmods.wppenhacer.R
 import com.wmods.wppenhacer.adapter.CustomPrivacyAdapter
+import com.wmods.wppenhacer.utils.HomeButton
 import com.wmods.wppenhacer.xposed.core.Feature
 import com.wmods.wppenhacer.xposed.core.WppCore
 import com.wmods.wppenhacer.xposed.core.components.AlertDialogWpp
@@ -231,39 +232,35 @@ class CustomPrivacy(
             Utils.dipToPixels(24),
             Utils.dipToPixels(24)
         )
-        icon.setTint(0xff8696a0.toInt())
 
-        if (MenuHome.isHubEnabled(xprefs)) {
-            MenuHome.addQuickTool { activity ->
-                MenuHome.QuickToolEntry(
-                    id = "custom_privacy",
-                    order = 60,
-                    title = activity.getString(R.string.custom_privacy),
-                    subtitle = activity.getString(R.string.quick_tools_custom_privacy_sum),
-                    icon = icon,
-                    active = null,
-                    onClick = {
-                        showCustomPrivacyList(
-                            activity,
-                            contactInfoActivityClass,
-                            groupInfoActivityClass
-                        )
-                    }
-                )
-            }
-        } else {
-            MenuHome.addMenuItem { menu, activity ->
-                menu.add(0, 0, 0, R.string.custom_privacy)
-                    .setIcon(icon)
-                    .setOnMenuItemClickListener {
-                        showCustomPrivacyList(
-                            activity,
-                            contactInfoActivityClass,
-                            groupInfoActivityClass
-                        )
-                        true
-                    }
-            }
+        MenuHome.addQuickTool { activity ->
+            MenuHome.QuickToolEntry(
+                id = "custom_privacy",
+                order = 60,
+                title = activity.getString(R.string.custom_privacy),
+                subtitle = activity.getString(R.string.quick_tools_custom_privacy_sum),
+                icon = icon,
+                active = null,
+                onClick = {
+                    showCustomPrivacyList(
+                        activity,
+                        contactInfoActivityClass,
+                        groupInfoActivityClass
+                    )
+                }
+            )
+        }
+        MenuHome.addMenuItem(HomeButton.CUSTOM_PRIVACY) { menu, activity ->
+            menu.add(0, 0, 0, R.string.custom_privacy)
+                .setIcon(icon)
+                .setOnMenuItemClickListener {
+                    showCustomPrivacyList(
+                        activity,
+                        contactInfoActivityClass,
+                        groupInfoActivityClass
+                    )
+                    true
+                }
         }
     }
 

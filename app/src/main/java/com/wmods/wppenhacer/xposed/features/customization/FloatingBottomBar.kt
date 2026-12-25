@@ -196,7 +196,16 @@ class FloatingBottomBar(loader: ClassLoader, preferences: SharedPreferences) :
             glassDrawables[bar]?.detach()
             liquidControllers.remove(bar)?.detach()
             dockSearchGlasses.remove(bar)?.detach()
-            dockSearchPills.remove(bar)?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            dockSearchPills.remove(bar)?.let { pill ->
+                val parent = pill.parent as? ViewGroup
+                if (parent != null) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (dockSearchPills[bar] !== pill && pill.parent === parent) {
+                            parent.removeView(pill)
+                        }
+                    }
+                }
+            }
         }
     }
 

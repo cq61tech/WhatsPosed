@@ -67,6 +67,70 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+private const val INSTALL_COUNTER_URL = "https://api.github.com/repos/cq61tech/WhatsPosed/releases?per_page=100"
+private const val INSTALL_PREFS = "whatsposed_install_counter"
+private const val KEY_LAST_COUNT = "last_gh_downloads"
+private const val KEY_LAST_FETCH = "last_gh_fetch_ms"
+private const val CACHE_TTL_MS = 10 * 60 * 1000L
+
+private sealed interface InstallCountState {
+    data object Loading : InstallCountState
+    data class Ready(val count: Long) : InstallCountState
+    data object Unavailable : InstallCountState
+}
+
+private fun syncInstallCount(ctx: Context, force: Boolean = false): Long? {
+    val prefs = ctx.applicationContext.getSharedPreferences(INSTALL_PREFS, Context.MODE_PRIVATE)
+    val cached = prefs.getLong(KEY_LAST_COUNT, -1L)
+    val lastFetch = prefs.getLong(KEY_LAST_FETCH, 0L)
+    val now = System.currentTimeMillis()
+    if (!force && cached >= 0L && now - lastFetch in 0L..CACHE_TTL_MS) {
+        return cached
+    }
+    return try {
+        val client = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+        val request = Request.Builder()
+            .url(INSTALL_COUNTER_URL)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "WhatsPosed")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                return@use if (cached >= 0L) cached else null
+            }
+            val raw = response.body?.string().orEmpty().trimStart()
+            if (!raw.startsWith("[")) {
+                return@use if (cached >= 0L) cached else null
+            }
+            val releases = org.json.JSONArray(raw)
+            var total = 0L
+            for (i in 0 until releases.length()) {
+                val release = releases.optJSONObject(i) ?: continue
+                val assets = release.optJSONArray("assets") ?: continue
+                for (j in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(j) ?: continue
+                    val name = asset.optString("name", "")
+                    if (name.endsWith(".apk", ignoreCase = true)) {
+                        total += asset.optLong("download_count", 0L).coerceAtLeast(0L)
+                    }
+                }
+            }
+            prefs.edit()
+                .putLong(KEY_LAST_COUNT, total)
+                .putLong(KEY_LAST_FETCH, now)
+                .apply()
+            total
+        }
+    } catch (_: Exception) {
+        if (cached >= 0L) cached else null
+    }
+}
+
 private sealed interface UpdateState {
     data object Checking : UpdateState
     data object Failed : UpdateState
@@ -178,6 +242,23 @@ private fun HomeContent(
 
     var update by remember { mutableStateOf<UpdateState>(UpdateState.Checking) }
     LaunchedEffect(Unit) { update = withContext(Dispatchers.IO) { fetchUpdate() } }
+
+    val isTr = remember { java.util.Locale.getDefault().language == "tr" }
+    val initialInstallCount = remember {
+        val cached = ctx.applicationContext
+            .getSharedPreferences(INSTALL_PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_COUNT, -1L)
+        if (cached >= 0L) InstallCountState.Ready(cached) else InstallCountState.Loading
+    }
+    var installCount by remember { mutableStateOf(initialInstallCount) }
+    var installRefreshTick by remember { mutableIntStateOf(0) }
+    var installRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(installRefreshTick) {
+        installRefreshing = true
+        val result = withContext(Dispatchers.IO) { syncInstallCount(ctx, force = installRefreshTick > 0) }
+        installCount = if (result != null) InstallCountState.Ready(result) else InstallCountState.Unavailable
+        installRefreshing = false
+    }
 
     val wppSupported = remember { ctx.resources.getStringArray(R.array.supported_versions_wpp).toList() }
     val bizSupported = remember { ctx.resources.getStringArray(R.array.supported_versions_business).toList() }
@@ -372,6 +453,56 @@ private fun HomeContent(
                         },
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                }
+            }
+        }
+
+        Surface(
+            shape = CardShape,
+            color = cs.surfaceContainerHigh,
+            contentColor = cs.onSurface,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                Modifier.padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Icon(
+                    WpIcons.Users,
+                    null,
+                    Modifier.size(32.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (isTr) "Toplam indirme" else "Total downloads",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    when (val ic = installCount) {
+                        InstallCountState.Loading -> Text(
+                            if (isTr) "Yükleniyor..." else "Loading...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant,
+                        )
+                        is InstallCountState.Ready -> Text(
+                            ic.count.toString(),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        InstallCountState.Unavailable -> Text(
+                            if (isTr) "Şu an alınamadı" else "Unavailable right now",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { if (!installRefreshing) installRefreshTick++ },
+                    enabled = !installRefreshing,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(WpIcons.Refresh, null)
                 }
             }
         }

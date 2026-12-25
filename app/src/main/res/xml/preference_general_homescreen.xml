@@ -16,6 +16,11 @@
             app:summary="@string/show_menu_buttons_as_icons_sum"
             app:title="@string/show_menu_buttons_as_icons" />
 
+        <com.wmods.wppenhacer.preference.HomeButtonsPreference
+            app:key="home_buttons_layout"
+            app:summary="@string/home_buttons_sum"
+            app:title="@string/home_buttons" />
+
         <rikka.material.preference.MaterialSwitchPreference
             app:key="shownamehome"
             app:summary="@string/showname_sum"
