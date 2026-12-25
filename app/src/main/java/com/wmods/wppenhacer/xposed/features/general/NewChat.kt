@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import androidx.core.net.toUri
 import com.wmods.wppenhacer.R
 import com.wmods.wppenhacer.utils.HomeButton
+import android.app.Activity
 import com.wmods.wppenhacer.xposed.core.Feature
 import com.wmods.wppenhacer.xposed.core.components.AlertDialogWpp
 import com.wmods.wppenhacer.xposed.features.customization.ThemeCoordinator
