@@ -968,4 +968,7 @@
     <string name="wpfb_dock_search">Floating search pill above dock</string>
     <string name="wpfb_dock_search_sum">Show a compact centered Liquid Glass search pill above the bottom bar on Home</string>
     <string name="ios27_opt_hide_extra_icons">Hide extra top-bar icons (Grid / QR) into (...) menu</string>
+    <string name="default_color">Set color #00000000 to default color</string>
+    <string name="show_menu_buttons_as_icons">Show menu buttons as icons</string>
+    <string name="show_menu_buttons_as_icons_sum">Shows menu buttons on the home screen as icons for easy access to them</string>
 </resources>
