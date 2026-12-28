@@ -3,7 +3,7 @@
 * Added live total download counter on the WhatsPosed home screen
 * New "Automatic transcription" option: voice messages are transcribed as soon as they are downloaded or sent, using the selected provider and your own API quota
 * New "Organize home screen buttons" screen: drag the buttons into order and choose which ones stay on the toolbar and which go to the menu
-* New "tinyasr" transcription provider: voice messages are transcribed on the device, with no API key and without sending the audio anywhere. The model of each language is downloaded on first use
+* New "tinyasr" transcription provider: voice messages are transcribed on the device, with no API key and without sending the audio anywhere. The model of each language is downloaded on first use and kept up to date
 
 [IMPROVED]
 * Audio transcription no longer needs WhatsApp's transcription model download, and now shows the reason when it fails

@@ -1044,6 +1044,11 @@ object FeatureCatalog {
             "transcription", "tinyasr", "language", "offline"
         )
         add(
+            catalog, context, "tinyasr_updates", R.string.tinyasr_updates,
+            R.string.tinyasr_updates_sum, category, fragment, null,
+            "transcription", "tinyasr", "update", "model"
+        )
+        add(
             catalog,
             context,
             "media_preview",

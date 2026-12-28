@@ -8,6 +8,7 @@ On-device speech recognition used by the "tinyasr" transcription provider.
   `license-file` and `readme` keys are removed) and `Cargo.lock` is added.
 - `tinyasr_jni.cpp`: JNI bridge for `TinyAsrNative.kt`.
 
-Models are not in the APK: `TinyAsrModels.kt` downloads them from the same commit and checks their SHA-256.
-When updating the sources, update the commit and the hashes there too: the library only reads the model
-format versions it knows.
+Models are not in the APK: `TinyAsrStore.kt` downloads them. `TinyAsrModels.kt` lists those of the same commit
+with their SHA-256; they are the fallback, certain to work with these sources. Unless the user turns it off,
+newer models from the main branch are used when the library can load them (checked against the git hash that
+GitHub lists). When updating the sources, update the commit and the hashes in `TinyAsrModels.kt` too.

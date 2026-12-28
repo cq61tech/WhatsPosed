@@ -1,13 +1,6 @@
 package com.wmods.wppenhacer.xposed.utils.tinyasr
 
-import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.DigestInputStream
-import java.security.MessageDigest
 import java.util.Locale
-import java.util.zip.GZIPInputStream
 
 /** A model file, published gzipped; [downloadSize] and [sha256] are those of the .gz file. */
 class TinyAsrFile(val name: String, val downloadSize: Long, val sha256: String)
@@ -17,11 +10,11 @@ object TinyAsrModels {
 
     class Model(val file: TinyAsrFile, val languages: List<String>)
 
-    // The models of the commit vendored in app/src/main/cpp/tinyasr: other versions may use another format
-    private const val BASE_URL =
-        "https://raw.githubusercontent.com/dkaraush/tinyasr/39021c5372df3d311c9968583c60331e03ab097b/models/"
-    private const val CONNECT_TIMEOUT_MS = 15_000
-    private const val READ_TIMEOUT_MS = 60_000
+    /**
+     * The commit vendored in app/src/main/cpp/tinyasr. Its models are certain to work with the library;
+     * [TinyAsrStore] can replace the recognition models with newer ones.
+     */
+    const val COMMIT = "39021c5372df3d311c9968583c60331e03ab097b"
 
     val voiceDetector =
         TinyAsrFile("silero_vad.onnx", 1936861, "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13")
@@ -225,50 +218,5 @@ object TinyAsrModels {
             else -> language
         }
         return code.takeIf { it in languages }
-    }
-
-    /** Downloads [file] into [directory] unless it is already there. */
-    @Throws(IOException::class)
-    fun ensure(directory: File, file: TinyAsrFile): File {
-        val target = File(directory, file.name)
-        if (target.exists()) return target
-        if (!directory.isDirectory && !directory.mkdirs()) {
-            throw IOException("Cannot create $directory")
-        }
-        val partial = File(directory, "${file.name}.part")
-        try {
-            download(file, partial)
-            if (!partial.renameTo(target)) throw IOException("Cannot save ${file.name}")
-        } finally {
-            partial.delete()
-        }
-        return target
-    }
-
-    private fun download(file: TinyAsrFile, output: File) {
-        val connection = URL("$BASE_URL${file.name}.gz").openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = READ_TIMEOUT_MS
-            // The file is hashed as published
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            val code = connection.responseCode
-            if (code != HttpURLConnection.HTTP_OK) throw IOException("HTTP $code")
-
-            val hashed = DigestInputStream(
-                connection.inputStream,
-                MessageDigest.getInstance("SHA-256")
-            )
-            GZIPInputStream(hashed).use { input ->
-                output.outputStream().use { input.copyTo(it) }
-                // What gzip did not need to read still belongs to the hash
-                val rest = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (hashed.read(rest) >= 0) Unit
-            }
-            val sha256 = hashed.messageDigest.digest().joinToString("") { "%02x".format(it) }
-            if (sha256 != file.sha256) throw IOException("${file.name} is corrupted")
-        } finally {
-            connection.disconnect()
-        }
     }
 }

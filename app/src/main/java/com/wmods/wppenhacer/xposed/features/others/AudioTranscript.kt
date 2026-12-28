@@ -2,6 +2,7 @@ package com.wmods.wppenhacer.xposed.features.others
 
 import android.content.SharedPreferences
 import android.content.res.Resources
+import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -544,9 +545,19 @@ class AudioTranscript(
                     )
                 }
             },
+            updates = createTinyAsrUpdates().takeIf { xprefs.getBoolean(PREF_TINYASR_UPDATES, true) },
             decode = { onAudio -> AudioPcmDecoder.decode(file, TinyAsr.SAMPLE_RATE, onAudio) }
         )
     }
+
+    private fun createTinyAsrUpdates() = TinyAsr.Updates(
+        isAllowed = {
+            val manager = Utils.application.getSystemService(ConnectivityManager::class.java)
+            manager.activeNetwork != null && !manager.isActiveNetworkMetered
+        },
+        onUpdated = { Utils.showToast(Utils.getString(R.string.tinyasr_updated), Toast.LENGTH_SHORT) },
+        onError = { logDebug("tinyasr update check failed", it) }
+    )
 
     private class TranscriptionException(
         message: String,
@@ -572,6 +583,7 @@ class AudioTranscript(
         private const val PREF_ASSEMBLY_AI_KEY = "assemblyai_key"
 
         private const val PREF_TINYASR_LANGUAGES = "tinyasr_languages"
+        private const val PREF_TINYASR_UPDATES = "tinyasr_updates"
 
         private const val PROVIDER_GROQ = "groq"
         private const val PROVIDER_TINYASR = "tinyasr"
