@@ -57,3 +57,6 @@ add_library(
 target_include_directories(wppenhacer PRIVATE ${CMAKE_CURRENT_LIST_DIR})
 target_compile_features(wppenhacer PRIVATE cxx_std_17)
 target_compile_options(wppenhacer PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden)
+
+# On-device speech recognition
+add_subdirectory(tinyasr)

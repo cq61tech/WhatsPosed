@@ -1039,6 +1039,11 @@ object FeatureCatalog {
             "ai"
         )
         add(
+            catalog, context, "tinyasr_languages", R.string.tinyasr_languages,
+            R.string.tinyasr_languages_search_sum, category, fragment, null,
+            "transcription", "tinyasr", "language", "offline"
+        )
+        add(
             catalog,
             context,
             "media_preview",

@@ -185,6 +185,11 @@
             app:summary="@string/transcription_provider_sum"
             app:title="@string/transcription_provider" />
 
+        <MultiSelectListPreference
+            android:dependency="audio_transcription"
+            app:key="tinyasr_languages"
+            app:title="@string/tinyasr_languages" />
+
         <EditTextPreference
             android:dependency="audio_transcription"
             app:key="assemblyai_key"

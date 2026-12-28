@@ -99,6 +99,8 @@ cd WhatsPosed
 ./gradlew assembleBusinessRelease
 ~~~
 
+On-device transcription uses [tinyasr](https://github.com/dkaraush/tinyasr) (GPL-3.0), which is compiled from source and needs [Rust](https://rustup.rs) 1.85 or newer. The build installs the missing Android targets with `rustup`.
+
 Preconfigured GitHub Actions workflows for both flavors are also included under `.github/workflows/`.
 
 ---

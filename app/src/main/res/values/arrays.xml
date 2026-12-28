@@ -194,10 +194,12 @@
     <string-array name="transcription_provider_entries">
         <item>AssemblyAI</item>
         <item>Groq AI (Whisper v3 Turbo)</item>
+        <item>@string/tinyasr_provider</item>
     </string-array>
     <string-array name="transcription_provider_values">
         <item>assemblyai</item>
         <item>groq</item>
+        <item>tinyasr</item>
     </string-array>
     <string-array name="animations_values">
         <item>default</item>
