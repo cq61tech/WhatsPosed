@@ -1,6 +1,8 @@
 package com.wmods.wppenhacer.xposed.features.others
 
 import android.content.SharedPreferences
+import android.content.res.Resources
+import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -14,6 +16,9 @@ import com.wmods.wppenhacer.xposed.core.devkit.Unobfuscator
 import com.wmods.wppenhacer.xposed.features.general.PropsHook
 import com.wmods.wppenhacer.xposed.utils.ReflectionUtils
 import com.wmods.wppenhacer.xposed.utils.Utils
+import com.wmods.wppenhacer.xposed.utils.tinyasr.AudioPcmDecoder
+import com.wmods.wppenhacer.xposed.utils.tinyasr.TinyAsr
+import com.wmods.wppenhacer.xposed.utils.tinyasr.TinyAsrModels
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -60,9 +65,7 @@ class AudioTranscript(
             PROVIDER_ASSEMBLY_AI
         ) ?: PROVIDER_ASSEMBLY_AI
 
-        val apiKey = getApiKey(provider)
-
-        if (TextUtils.isEmpty(apiKey)) {
+        if (provider != PROVIDER_TINYASR && TextUtils.isEmpty(getApiKey(provider))) {
             return
         }
 
@@ -233,7 +236,8 @@ class AudioTranscript(
 
         param.result = null
 
-        Utils.executor.execute {
+        val executor = if (provider == PROVIDER_TINYASR) TinyAsr.executor else Utils.executor
+        executor.execute {
             try {
                 val responseJson = transcribeAudio(file, provider)
                 val transcript = responseJson.optString(JSON_TEXT).trim()
@@ -341,6 +345,7 @@ class AudioTranscript(
     private fun transcribeAudio(file: File, provider: String): JSONObject {
         return when (provider) {
             PROVIDER_GROQ -> transcriptionGroqAI(file)
+            PROVIDER_TINYASR -> transcriptionTinyAsr(file)
             else -> transcriptionAssemblyAI(file)
         }
     }
@@ -387,7 +392,7 @@ class AudioTranscript(
     }
 
     private fun getWordTiming(wordObject: JSONObject, provider: String): WordTiming {
-        return if (provider == PROVIDER_GROQ) {
+        return if (provider == PROVIDER_GROQ || provider == PROVIDER_TINYASR) {
             WordTiming(
                 startMs = (wordObject.getDouble(JSON_START) * MILLISECONDS_IN_SECOND).toInt(),
                 endMs = (wordObject.getDouble(JSON_END) * MILLISECONDS_IN_SECOND).toInt()
@@ -522,6 +527,38 @@ class AudioTranscript(
         return executeForJson(transcribeRequest)
     }
 
+    private fun transcriptionTinyAsr(file: File): JSONObject {
+        val languages = TinyAsrModels.resolveSelection(
+            xprefs.getStringSet(PREF_TINYASR_LANGUAGES, null),
+            Resources.getSystem().configuration.locales[0]
+        )
+        return TinyAsr.transcribe(
+            filesDir = Utils.application.filesDir,
+            languages = languages,
+            onDownload = { bytes ->
+                // The small detection models are not worth a message
+                if (bytes >= MIN_ANNOUNCED_DOWNLOAD) {
+                    val megabytes = (bytes / BYTES_IN_MEGABYTE).toInt()
+                    Utils.showToast(
+                        Utils.application.getString(R.string.tinyasr_downloading, megabytes),
+                        Toast.LENGTH_LONG
+                    )
+                }
+            },
+            updates = createTinyAsrUpdates().takeIf { xprefs.getBoolean(PREF_TINYASR_UPDATES, true) },
+            decode = { onAudio -> AudioPcmDecoder.decode(file, TinyAsr.SAMPLE_RATE, onAudio) }
+        )
+    }
+
+    private fun createTinyAsrUpdates() = TinyAsr.Updates(
+        isAllowed = {
+            val manager = Utils.application.getSystemService(ConnectivityManager::class.java)
+            manager.activeNetwork != null && !manager.isActiveNetworkMetered
+        },
+        onUpdated = { Utils.showToast(Utils.getString(R.string.tinyasr_updated), Toast.LENGTH_SHORT) },
+        onError = { logDebug("tinyasr update check failed", it) }
+    )
+
     private class TranscriptionException(
         message: String,
         httpCode: Int = 0
@@ -545,7 +582,11 @@ class AudioTranscript(
         private const val PREF_GROQ_API_KEY = "groq_api_key"
         private const val PREF_ASSEMBLY_AI_KEY = "assemblyai_key"
 
+        private const val PREF_TINYASR_LANGUAGES = "tinyasr_languages"
+        private const val PREF_TINYASR_UPDATES = "tinyasr_updates"
+
         private const val PROVIDER_GROQ = "groq"
+        private const val PROVIDER_TINYASR = "tinyasr"
         private const val PROVIDER_ASSEMBLY_AI = "assemblyai"
 
         private const val TRANSCRIPTION_ENGINE_PROP = 7027
@@ -592,6 +633,9 @@ class AudioTranscript(
         private const val JSON_STATUS = "status"
         private const val JSON_ERROR = "error"
         private const val JSON_MESSAGE = "message"
+
+        private const val BYTES_IN_MEGABYTE = 1_000_000L
+        private const val MIN_ANNOUNCED_DOWNLOAD = 10 * BYTES_IN_MEGABYTE
 
         private const val STATUS_PROCESSING = "processing"
         private const val STATUS_QUEUED = "queued"

@@ -185,6 +185,18 @@
             app:summary="@string/transcription_provider_sum"
             app:title="@string/transcription_provider" />
 
+        <MultiSelectListPreference
+            android:dependency="audio_transcription"
+            app:key="tinyasr_languages"
+            app:title="@string/tinyasr_languages" />
+
+        <rikka.material.preference.MaterialSwitchPreference
+            android:defaultValue="true"
+            android:dependency="audio_transcription"
+            app:key="tinyasr_updates"
+            app:summary="@string/tinyasr_updates_sum"
+            app:title="@string/tinyasr_updates" />
+
         <EditTextPreference
             android:dependency="audio_transcription"
             app:key="assemblyai_key"

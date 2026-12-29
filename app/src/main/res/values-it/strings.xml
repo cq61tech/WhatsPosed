@@ -406,8 +406,16 @@
     <string name="custom_privacy_per_contact_sum">Attiva nella schermata delle informazioni del contatto il pulsante Privacy personalizzata</string>
     <string name="transcription_provider">Fornitore di Trascrizione</string>
     <string name="transcription_provider_sum">Scegli il servizio AI per la trascrizione audio</string>
+    <string name="tinyasr_provider">tinyasr (sul dispositivo, senza chiave API)</string>
+    <string name="tinyasr_languages">Lingue per tinyasr</string>
+    <string name="tinyasr_languages_sum">%1$s. Con più di una, la lingua parlata viene riconosciuta per ogni messaggio. Il modello di una lingua (30-40 MB) viene scaricato la prima volta che serve</string>
+    <string name="tinyasr_languages_search_sum">Scegli le lingue trascritte sul dispositivo da tinyasr</string>
+    <string name="tinyasr_updates">Aggiorna i modelli di tinyasr</string>
+    <string name="tinyasr_updates_sum">Cerca nuove versioni dei modelli scaricati una volta a settimana, solo con Wi-Fi o altre reti senza limiti di dati. La nuova versione sostituisce la vecchia solo se funziona</string>
+    <string name="tinyasr_updated">Modello di trascrizione aggiornato</string>
+    <string name="tinyasr_downloading">Download del modello di trascrizione (%1$d MB)…</string>
     <string name="auto_transcription">Trascrizione automatica</string>
-    <string name="auto_transcription_sum">Trascrive ogni messaggio vocale appena viene scaricato o inviato. Ogni audio viene inviato al provider selezionato e consuma la tua quota API</string>
+    <string name="auto_transcription_sum">Trascrive ogni messaggio vocale appena viene scaricato o inviato. Ogni audio viene inviato al provider selezionato e consuma la tua quota API, tranne con tinyasr, che funziona sul dispositivo</string>
     <string name="transcription_failed">Trascrizione non riuscita: %s</string>
     <string name="transcription_invalid_api_key">Chiave API non valida. Controlla la chiave di trascrizione nelle impostazioni di WAE.</string>
     <string name="transcription_network_error">errore di rete</string>
