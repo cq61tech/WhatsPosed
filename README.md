@@ -108,4 +108,6 @@ Preconfigured GitHub Actions workflows for both flavors are also included under 
 ## Credits & License
 
 - Built on top of **[WaEnhancer](https://github.com/Dev4Mod/WaEnhancer)** by **Dev4Mod**. All upstream hook architecture and core features belong to the original project and its contributors.
+- On-device transcription by **[tinyasr](https://github.com/dkaraush/tinyasr)** by **dkaraush** (GPL-3.0-or-later). Its models are trained primarily on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (ESPnet, CC BY 3.0) and are downloaded from the tinyasr repository.
+- Voice activity detection by **[Silero VAD](https://github.com/snakers4/silero-vad)** (MIT, Copyright (c) 2020-present Silero Team).
 - Released under the **GNU General Public License v3.0 (GPL-3.0)**. See the `LICENSE` file for details.
